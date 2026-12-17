@@ -2,7 +2,7 @@
 
 Kleine Windows-App für die 5-Minuten-Regel. Fünfi sitzt im Infobereich und schlägt ab und zu vor, 5 Minuten etwas anderes zu machen: aufräumen, putzen, bewegen, Papierkram, Kopf sortieren. Danach darf man immer aufhören. Gedacht für alle, denen das Anfangen schwerfällt, besonders mit ADHS.
 
-![Vorschau: Anstupser-Karte und laufende 5-Dinge-Runde](docs/vorschau.png)
+![Vorschau: Anstupser-Karte und laufendes Dehnprogramm in 12 Schritten](docs/vorschau.png)
 
 ## Installation
 
