@@ -1,0 +1,94 @@
+# Fünfi
+
+Kleine Windows-App für die 5-Minuten-Regel. Fünfi sitzt im Infobereich und schlägt ab und zu vor, 5 Minuten etwas anderes zu machen: aufräumen, putzen, bewegen, Papierkram, Kopf sortieren. Danach darf man immer aufhören. Gedacht für alle, denen das Anfangen schwerfällt, besonders mit ADHS.
+
+![Vorschau: Anstupser-Karte und laufende 5-Dinge-Runde](docs/vorschau.png)
+
+## Installation
+
+Keine Installation nötig. Voraussetzung ist das .NET Framework 4.8, das in Windows 10 und 11 enthalten ist.
+
+- **Fertige exe:** unter [Releases](../../releases) herunterladen, in einen eigenen Ordner legen und starten.
+- **Selbst bauen:** Repository herunterladen und `build.cmd` ausführen. Das Skript nutzt den C#-Compiler, den Windows mit dem .NET Framework mitbringt, und erzeugt `Fuenfi.exe`.
+
+Beim ersten Start trägt sich Fünfi in den Autostart ein (abschaltbar in den Einstellungen).
+
+| Aktion | Wirkung |
+|---|---|
+| Linksklick auf Fünfi oder **Strg+Alt+5** | Vorschlag jetzt |
+| **Strg+Alt+F** | „Fels in der Brandung“ (lautlos, auch im Meeting) |
+| Rechtsklick auf Fünfi | Status, 30 Sekunden zappeln, Pause, Menü, Einstellungen, Verlauf, Beenden |
+
+## Wann Fünfi anstupst
+
+| Auslöser | Standard | Logik |
+|---|---|---|
+| Aktive PC-Zeit | etwa alle 50 Min. (±20 % Zufall) | Gezählt wird nur Zeit mit Maus oder Tastatur. Wer 5 Min. weg war, hatte Pause; der Zähler beginnt neu. |
+| Guter Moment | bis zu 10 Min. warten | Ist es so weit, wartet Fünfi auf einen Programmwechsel oder eine kurze Denkpause (15–60 s ohne Eingabe). |
+| Meeting-Ende | Mikrofon ≥ 10 Min. an | Kurz nach dem Gespräch, mit Vorliebe für Bewegung. Programme, die das Mikrofon dauerhaft offen halten (voreingestellt: OBS, Voicemeeter, NVIDIA Broadcast), zählen nicht. |
+| Ablenkung | 12 Min. am Stück | Fenstertitel enthält etwa YouTube, Reddit, Netflix. Abstecher unter 30 s zählen nicht als Unterbrechung. |
+| Unruhe | ≥ 20 Fensterwechsel in 2 Min. | Bietet 30 Sekunden Mikrobewegung oder den Fels an. |
+
+**Still** bleibt Fünfi bei Vollbild, Präsentation, gesperrtem Bildschirm, laufendem Mikrofon, in der Ruhezeit (21–8 Uhr), wenn niemand am PC ist, nach 8 Anstupsern pro Tag und innerhalb von 30 Min. nach dem letzten.
+
+## Karte und Session
+
+- Die Karte erscheint unten rechts, ohne den Fokus zu nehmen. Text, Farbe und Gesichtsausdruck wechseln jedes Mal.
+- **Los** startet die Session, **Würfeln** zieht eine andere Idee, ein Klick auf den Vorschlag zeigt fünf Alternativen aus verschiedenen Kategorien (nie die ganze Liste). **Später:** in 15 Min., in einer Stunde oder heute nicht mehr.
+- Ignoriert? Nach 90 s wackelt Fünfi einmal, nach 4 Min. verschwindet die Karte ohne Vorwurf.
+- Die Session zeigt einen Ring-Countdown und endet mit einem sanften Gong. Mit deutscher Windows-Stimme werden Start, Teilschritte und Ende angesagt.
+- **Lesezeichen:** vor dem Aufstehen notieren, wo man am PC war; Fünfi zeigt es bei der Rückkehr.
+- Am Ende: zurück an den PC, +5 Minuten oder ohne Uhr weiter.
+
+## Das 5-Minuten-Menü
+
+Rund 50 Ideen in sieben Kategorien, frei bearbeitbar (Einstellungen oder `Daten\menue.txt`):
+
+```
+Kategorie | Idee | erster Mini-Schritt | Sekunden (optional)
+Putzen | Fenster im Bad putzen | Eimer holen
+Aufräumen | 5-Dinge-Runde | Müll > Geschirr > Wäsche > Dinge mit Platz > Dinge ohne Platz
+#aus: Bewegung | Kurze Gassirunde | Leine holen
+```
+
+Schritte mit `>` werden zu einer angeleiteten Runde mit gleich langen, angesagten Abschnitten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
+
+## Ideen dahinter
+
+- **5-Minuten-Regel:** Die Erlaubnis, nach 5 Minuten aufzuhören, senkt die Startschwelle. Unterbrochene Aufgaben werden überwiegend wieder aufgenommen (Ovsiankina-Effekt; Meta-Analyse Ghibellini & Meier 2025). Einen Gedächtnisvorteil unerledigter Aufgaben (Zeigarnik-Effekt) bestätigt dieselbe Analyse nicht.
+- **Anläufe statt Serien:** Gezählt wird jeder Start, auch ein Abbruch. Serien, die reißen und Scham auslösen können, gibt es bewusst nicht.
+- **Mikropausen** bis 10 Minuten steigern Energie und senken Ermüdung (kleiner Effekt; Albulescu et al. 2022, PLOS ONE).
+- **Gute Momente:** Hinweise an Arbeitsübergängen frustrieren weniger als sofortige (Iqbal & Bailey).
+- **Abwechslung gegen Gewöhnung:** Gleich aussehende Hinweise nutzen sich schnell ab, wechselnde deutlich langsamer (Anderson, Vance et al.).
+- **Dezent statt Zwang:** kein Vollbild, keine auffälligen Überspringen-Knöpfe (Erfahrungen aus Sane Break und RSIBreak).
+- **Kleine Werkzeuge:** Mikrobewegungen gegen innere Unruhe, „Fels in der Brandung“ (Punkt fixieren, kurz isometrisch anspannen, lösen) bei Reizüberflutung, Erklären wie für ein Kind (angelehnt an die Feynman-Methode) zum Sortieren.
+- **Haushalt:** „5 Things“-Methode (KC Davis) und 5-Minuten-Raumrettung (FlyLady).
+
+Fünfi ist kein Medizinprodukt und ersetzt weder Diagnose noch Behandlung.
+
+## Datenschutz
+
+Alles bleibt auf dem PC: keine Netzwerkzugriffe, keine Telemetrie. Fünfi liest die Leerlaufzeit, den Titel des Vordergrundfensters (nur für die Ablenkungs-Stichwörter, nicht gespeichert) und aus dem Windows-Datenschutzprotokoll, welche App gerade das Mikrofon nutzt (keine Audiodaten).
+
+## Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `src/` | Quellcode (C# 5, Windows Forms, keine externen Bibliotheken) |
+| `tests/` | Logiktests der Anstupser-Engine (laufen bei jedem Push in GitHub Actions) |
+| `build.cmd` | baut `Fuenfi.exe` mit dem in Windows enthaltenen Compiler |
+| `Daten/` | entsteht beim Start neben der exe: `einstellungen.ini`, `menue.txt`, `verlauf.csv`, `zustand.ini`, `protokoll.txt` |
+
+`Fuenfi.exe --diagnose` schreibt `Daten\diagnose.txt` (was Fünfi auf dem PC erkennt), `Fuenfi.exe --shot <Ordner>` rendert Vorschaubilder.
+
+## Weitere Ansichten
+
+| Fels in der Brandung | Fünfis Stimmungen |
+|---|---|
+| ![Fels in der Brandung](docs/fels.png) | ![Stimmungen](docs/stimmungen.png) |
+
+![Einstellungen, Seite „Situationen“](docs/einstellungen.png)
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

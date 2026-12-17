@@ -1,0 +1,64 @@
+name: Build und Release
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bauen mit dem C#-Compiler aus dem .NET Framework
+        shell: cmd
+        run: build.cmd < NUL
+
+      - name: Logiktests (Anstupser-Engine und Menü)
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /codepage:65001 /target:exe /out:tests.exe /r:System.dll /r:System.Core.dll src\Util.cs src\Settings.cs src\Engine.cs src\Menu.cs src\Texts.cs src\Native.cs tests\EngineTests.cs
+          if ($LASTEXITCODE -ne 0) { throw "Tests lassen sich nicht bauen" }
+          .\tests.exe
+          if ($LASTEXITCODE -ne 0) { throw "Tests fehlgeschlagen" }
+
+      - name: Starttest (rendert Karte, Session, Fels und Einstellungen als PNG)
+        shell: pwsh
+        run: |
+          if (!(Test-Path Fuenfi.exe)) { throw "Fuenfi.exe fehlt" }
+          $p = Start-Process -FilePath .\Fuenfi.exe -ArgumentList '--shot', 'vorschau' -PassThru -Wait
+          if (Test-Path absturz.txt) { Get-Content absturz.txt; throw "Absturz beim Start" }
+          if ($p.ExitCode -ne 0) { throw "Exitcode $($p.ExitCode)" }
+          if (!(Test-Path vorschau\karte_intervall.png)) { throw "Keine Vorschau erzeugt" }
+          Get-ChildItem vorschau | Format-Table Name, Length
+          Get-Content Daten\protokoll.txt -ErrorAction SilentlyContinue
+          (Get-FileHash Fuenfi.exe -Algorithm SHA256).Hash
+
+      - name: Testergebnis ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: starttest
+          path: |
+            vorschau/
+            Fuenfi.exe
+
+      - name: exe an das veröffentlichte Release anhängen
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash Fuenfi.exe -Algorithm SHA256).Hash
+          gh release upload $env:TAG Fuenfi.exe --clobber
+          $body = gh release view $env:TAG --json body -q .body
+          if ([string]::IsNullOrWhiteSpace($body)) { $body = Get-Content docs/release-notes.md -Raw -Encoding UTF8 }
+          $body = $body.TrimEnd() + "`n`nSHA-256 der exe: ``$hash``"
+          gh release edit $env:TAG --notes "$body"
