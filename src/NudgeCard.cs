@@ -20,7 +20,7 @@ namespace Fuenfi
         Mood mood;
         readonly string headline, subline, footer, welcomeText;
         readonly bool welcome;
-        readonly int sessionMin, microSec;
+        readonly Settings cfg;
 
         readonly PillButton bStart, bDice, bMicro, bLater;   // bLater sitzt klein in der Fußzeile
         readonly Timer timer;
@@ -46,7 +46,7 @@ namespace Fuenfi
 
         const int WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
 
-        public NudgeCard(NudgeRequest req, MenuItem it, Color acc, Mood m, string head, string sub, string foot, string welcomeBody, int sessionMinutes, int microSeconds)
+        public NudgeCard(NudgeRequest req, MenuItem it, Color acc, Mood m, string head, string sub, string foot, string welcomeBody, Settings settings)
         {
             Request = req;
             item = it;
@@ -57,8 +57,7 @@ namespace Fuenfi
             footer = foot;
             welcomeText = welcomeBody;
             welcome = welcomeBody != null;
-            sessionMin = sessionMinutes;
-            microSec = microSeconds;
+            cfg = settings;
 
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -97,7 +96,7 @@ namespace Fuenfi
                 bool restless = req.Reason == Reason.Restless;
                 bStart = MakeButton(StartLabel(), true, false, Glyph.Play, "start");
                 bDice = MakeButton("Würfeln", false, false, Glyph.Dice, "dice");
-                bMicro = MakeButton(restless ? "Fels" : "Nur " + microSec + " Sek.", false, false, restless ? Glyph.Rock : Glyph.None, "micro");
+                bMicro = MakeButton(restless ? "Fels" : "Nur " + cfg.MicroSec + " Sek.", false, false, restless ? Glyph.Rock : Glyph.None, "micro");
                 bLater = MakeButton("Später", false, true, Glyph.Chevron, "later");
             }
             LayoutButtons();
@@ -128,9 +127,10 @@ namespace Fuenfi
         string StartLabel()
         {
             if (item == null) return "Los";
-            if (item.IsMicro) return "Los: " + (item.Seconds > 0 ? item.Seconds : microSec) + " Sek.";
-            int s = item.Seconds > 0 ? item.Seconds : sessionMin * 60;
-            return s % 60 == 0 ? "Los: " + (s / 60) + " Min." : "Los: " + s + " Sek.";
+            int s = item.DurationSec(cfg);
+            if (s % 60 == 0) return "Los: " + (s / 60) + " Min.";
+            if (s < 120) return "Los: " + s + " Sek.";
+            return "Los: " + (s / 60) + ":" + (s % 60).ToString("00") + " Min.";
         }
 
         PillButton[] RowButtons()
@@ -408,10 +408,11 @@ namespace Fuenfi
 
                 Ui.Text(g, shown.Text, fTask, Ui.Ink, new RectangleF(sr.X + Ui.Pf(10), sr.Y + Ui.Pf(29), sr.Width - Ui.Pf(20), Ui.Pf(42)),
                     StringAlignment.Near, StringAlignment.Near, true);
-                string step = shown.Steps.Length > 1 ? string.Join(" · ", shown.Steps) : shown.Step;
+                int nSteps = shown.Steps.Length;
+                string step = nSteps > 1 ? shown.StepTitles(" · ") : shown.Step;
                 if (!string.IsNullOrEmpty(step))
                 {
-                    string prefix = shown.Steps.Length > 1 ? "Schritte: " : "Erster Mini-Schritt: ";
+                    string prefix = nSteps > 1 ? nSteps + " Schritte: " : "Erster Mini-Schritt: ";
                     Ui.Text(g, prefix + step, fStep, Ui.Muted, new RectangleF(sr.X + Ui.Pf(10), sr.Bottom - Ui.Pf(22), sr.Width - Ui.Pf(20), Ui.Pf(18)),
                         StringAlignment.Near, StringAlignment.Center, false);
                 }

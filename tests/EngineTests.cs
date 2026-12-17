@@ -255,6 +255,44 @@ namespace Fuenfi
                 Check(MenuItem.Parse("# Kategorie | Idee | Kommentar") == null, "Kommentarzeile ignoriert");
             }
 
+            Console.WriteLine("Schrittfolgen");
+            {
+                Settings st = new Settings();
+                List<MenuItem> defs = TaskMenu.Defaults();
+                MenuItem dehnen = defs.Find(delegate(MenuItem x) { return x.Text.StartsWith("Dehnen"); });
+                List<StepInfo> plan = dehnen.StepPlan(st);
+                Check(plan.Count == 12 && dehnen.DurationSec(st) == 300, "Dehnen: 12 Schritte, 300 s (" + plan.Count + ", " + dehnen.DurationSec(st) + ")");
+                Check(plan[1].Title == "Nacken links" && plan[1].Seconds == 25 && plan[1].Start == 25 && plan[1].Text.StartsWith("Kopf zur linken"), "Dehnen: Titel, Dauer, Start, Anleitung");
+                Check(plan[9].Title == "Hüfte rechts" && plan[9].Seconds == 30, "Dehnen: Hüfte 30 s");
+                MenuItem runde = defs[0];
+                Check(runde.StepPlan(st).Count == 5 && runde.StepPlan(st)[4].Start == 240 && runde.DurationSec(st) == 300, "5-Dinge-Runde: 5 × 60 s");
+                st.SessionMin = 10;
+                Check(runde.DurationSec(st) == 600 && dehnen.DurationSec(st) == 300, "Session 10 Min.: Runde skaliert, Dehnen bleibt bei festen Zeiten");
+                st.SessionMin = 5;
+                MenuItem mix = new MenuItem("Test", "Mix", "A: eins (100 s) > B: zwei > C: drei", 0);
+                List<StepInfo> mp = mix.StepPlan(st);
+                Check(mp[0].Seconds == 100 && mp[1].Seconds == 100 && mp[2].Seconds == 100 && mix.DurationSec(st) == 300, "gemischt: Rest wird aufgeteilt");
+                StepInfo one = MenuItem.ParseStep("Fenster auf: weit öffnen (20 Sek.)");
+                Check(one.Title == "Fenster auf" && one.Text == "Weit öffnen" && one.Seconds == 20, "Schritt mit „Sek.“ parsen");
+                Check(MenuItem.ParseStep("Dinge ohne Platz (ab in eine Kiste)").Seconds == 0, "Klammertext ohne Zeit ist keine Dauer");
+                int multi = 0;
+                foreach (MenuItem d in defs) if (d.Steps.Length > 1) multi++;
+                Check(multi >= 25, "Standard-Ideen mit Schrittfolge: " + multi);
+            }
+            Console.WriteLine("Menü-Update 1.0 → 2");
+            {
+                TaskMenu tm = new TaskMenu();
+                tm.Items.Add(new MenuItem("Bewegung", "Dehnen: Nacken, Schultern, Rücken, Hüfte", "Arme über den Kopf strecken", 0));
+                tm.Items.Add(new MenuItem("Putzen", "Klo kurz putzen", "Mein eigener Schritt", 0));
+                MenuItem off = new MenuItem("Aufräumen", "Spülmaschine ausräumen", "Nur das Besteck", 0);
+                off.Enabled = false;
+                tm.Items.Add(off);
+                int n = tm.Upgrade();
+                Check(n == 2 && tm.Items[0].Steps.Length == 12, "unveränderte Standard-Ideen bekommen die Schrittfolge");
+                Check(tm.Items[1].Step == "Mein eigener Schritt", "eigene Änderung bleibt");
+                Check(!tm.Items[2].Enabled && tm.Items[2].Steps.Length == 4, "abgeschaltete Idee bleibt abgeschaltet");
+            }
+
             Console.WriteLine(fails == 0 ? "\nALLE TESTS OK" : "\n" + fails + " FEHLER");
             return fails == 0 ? 0 : 1;
         }

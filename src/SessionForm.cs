@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -17,7 +18,7 @@ namespace Fuenfi
         readonly MenuItem item;
         readonly Color accent;
         readonly Settings cfg;
-        readonly string[] steps;
+        List<StepInfo> plan;
         readonly int anlaufNr;
         readonly Random rnd = new Random();
 
@@ -35,7 +36,7 @@ namespace Fuenfi
         readonly PillButton bPause, bDone, bCancel, bBack, bPlus, bFree;
         readonly Timer timer;
         readonly int W, H;
-        readonly Font fCat, fTitle, fTime, fSmall, fStep, fStepB, fEndHead, fEnd;
+        readonly Font fCat, fTitle, fTime, fSmall, fStep, fStepB, fEndHead, fEnd, fStepTitle, fInstr;
         RectangleF ringBox;
         Rectangle closeRect;
 
@@ -47,7 +48,7 @@ namespace Fuenfi
             accent = acc;
             cfg = s;
             total = Math.Max(10, seconds);
-            steps = it.Steps;
+            plan = it.StepPlan(s);
             anlaufNr = anlaufNummer;
 
             FormBorderStyle = FormBorderStyle.None;
@@ -58,7 +59,7 @@ namespace Fuenfi
             DoubleBuffered = true;
             KeyPreview = true;
             Text = "Fünfi – " + TextUtil.Clip(it.Text, 40);
-            W = Ui.Px(420);
+            W = Ui.Px(460);
             H = Ui.Px(376);
             ClientSize = new Size(W, H);
 
@@ -70,6 +71,8 @@ namespace Fuenfi
             fStepB = Ui.F(8.75f, FontStyle.Bold);
             fEndHead = Ui.F(15f, FontStyle.Bold);
             fEnd = Ui.F(9f, FontStyle.Regular);
+            fStepTitle = Ui.F(10.5f, FontStyle.Bold);
+            fInstr = Ui.F(9f, FontStyle.Regular);
 
             ringBox = new RectangleF(Ui.Pf(24), Ui.Pf(92), Ui.Pf(150), Ui.Pf(150));
             closeRect = new Rectangle(W - Ui.Px(32), Ui.Px(10), Ui.Px(22), Ui.Px(22));
@@ -85,7 +88,7 @@ namespace Fuenfi
             bDone = Btn("Fertig", true, false, Glyph.Check);
             bCancel = Btn("Abbrechen", false, true, Glyph.None);
             bBack = Btn("Zurück an den PC", true, false, Glyph.Back);
-            bPlus = Btn("+" + cfg.SessionMin + " Min.", false, false, Glyph.Plus);
+            bPlus = Btn(plan.Count > 1 ? "Nochmal" : "+" + cfg.SessionMin + " Min.", false, false, Glyph.Plus);
             bFree = Btn("Ohne Uhr weiter", false, true, Glyph.None);
 
             bPause.Click += delegate { TogglePause(); };
@@ -206,9 +209,10 @@ namespace Fuenfi
 
         void UpdateStep(bool announce)
         {
-            if (steps.Length < 2) return;
-            double per = total / (double)steps.Length;
-            int idx = Math.Min(steps.Length - 1, (int)(elapsed / per));
+            if (plan.Count < 2) return;
+            int idx = 0;
+            for (int i = 0; i < plan.Count; i++)
+                if (elapsed >= plan[i].Start) idx = i;
             if (idx != stepIdx)
             {
                 bool first = stepIdx < 0;
@@ -216,7 +220,7 @@ namespace Fuenfi
                 if (announce && !first)
                 {
                     if (cfg.SoundOn) Sound.Tick();
-                    if (cfg.SpeechOn) Voice.Say("Jetzt: " + TextUtil.Speakable(steps[idx]));
+                    if (cfg.SpeechOn) Voice.Say(TextUtil.Speakable(plan[idx].Spoken));
                 }
             }
         }
@@ -306,7 +310,17 @@ namespace Fuenfi
 
         void Extend()
         {
-            total = cfg.SessionMin * 60;
+            // Runde mit Schritten: noch einmal von vorn; sonst die normale Session-Dauer
+            if (plan.Count > 1)
+            {
+                plan = item.StepPlan(cfg);
+                total = item.DurationSec(cfg);
+                if (cfg.SpeechOn) Voice.Say("Noch eine Runde. " + TextUtil.Speakable(plan[0].Spoken));
+            }
+            else
+            {
+                total = cfg.SessionMin * 60;
+            }
             elapsed = 0;
             ended = false;
             earlyDone = false;
@@ -381,13 +395,13 @@ namespace Fuenfi
                 }
             }
             // Schritt-Markierungen
-            if (steps.Length > 1 && !countUp)
+            if (plan.Count > 1 && !countUp)
             {
                 using (SolidBrush b = new SolidBrush(Ui.Cream))
                 {
-                    for (int i = 1; i < steps.Length; i++)
+                    for (int i = 1; i < plan.Count; i++)
                     {
-                        double a = (-90 + 360.0 * i / steps.Length) * Math.PI / 180.0;
+                        double a = (-90 + 360.0 * plan[i].Start / Math.Max(1, total)) * Math.PI / 180.0;
                         float rad = rr.Width / 2f;
                         float px = rr.X + rr.Width / 2f + (float)Math.Cos(a) * rad;
                         float py = rr.Y + rr.Height / 2f + (float)Math.Sin(a) * rad;
@@ -407,15 +421,15 @@ namespace Fuenfi
                 int sec = countUp ? (int)Math.Floor(shown) : (int)Math.Ceiling(shown - 0.001);
                 string ts = (countUp ? "+" : "") + (sec / 60) + ":" + (sec % 60).ToString("00");
                 Ui.Text(g, ts, fTime, Ui.Ink, new RectangleF(inner.X, inner.Y + Ui.Pf(46), inner.Width, Ui.Pf(44)), StringAlignment.Center, StringAlignment.Center, false);
-                string under = paused ? "Pause" : countUp ? "läuft frei" : steps.Length > 1 ? "Schritt " + (stepIdx + 1) + " von " + steps.Length : "noch";
+                string under = paused ? "Pause" : countUp ? "läuft frei" : plan.Count > 1 ? "Schritt " + (stepIdx + 1) + " von " + plan.Count : "noch";
                 Ui.Text(g, under, fSmall, Ui.Muted, new RectangleF(inner.X, inner.Y + Ui.Pf(88), inner.Width, Ui.Pf(18)), StringAlignment.Center, StringAlignment.Center, false);
             }
 
             // Rechte Seite: Fünfi + Schritt/Ende
             float rx = Ui.Pf(192), rw = W - rx - Ui.Pf(18);
             float blink = blinkT < 0 ? 0f : (float)Math.Sin(blinkT / 0.2f * Math.PI);
-            bool compact = steps.Length > 1 && !ended && !countUp;
-            float mh = compact ? Ui.Pf(72) : Ui.Pf(92);
+            bool compact = plan.Count > 1 && !ended && !countUp;
+            float mh = compact ? Ui.Pf(56) : Ui.Pf(92);
             float bob = ended ? -Math.Abs((float)Math.Sin(time * 4f)) * Ui.Pf(5) : (float)Math.Sin(time * 3f) * Ui.Pf(1.5f);
             Mascot.Draw(g, new RectangleF(rx, Ui.Pf(80), rw, mh), accent, mood, time, blink, bob, 0f, 0f);
 
@@ -428,16 +442,27 @@ namespace Fuenfi
             }
             else if (compact)
             {
-                float ly = ty;
-                for (int i = 0; i < steps.Length; i++)
+                // Aktueller Schritt: Titel, Restzeit des Schritts, Anleitung, nächster Schritt
+                StepInfo cur = plan[Math.Max(0, Math.Min(plan.Count - 1, stepIdx))];
+                double left = Math.Max(0, cur.Start + cur.Seconds - elapsed);
+                float y0 = ty;
+                Ui.Text(g, cur.Title, fStepTitle, Ui.Ink, new RectangleF(rx, y0, rw - Ui.Pf(46), Ui.Pf(22)), StringAlignment.Near, StringAlignment.Center, false);
+                Ui.Text(g, (int)Math.Ceiling(left - 0.001) + " s", fStepB, Ui.Darken(accent, 0.2f), new RectangleF(rx + rw - Ui.Pf(46), y0, Ui.Pf(46), Ui.Pf(22)), StringAlignment.Far, StringAlignment.Center, false);
+                float prog = cur.Seconds > 0 ? (float)Math.Min(1.0, Math.Max(0.0, 1.0 - left / cur.Seconds)) : 0f;
+                RectangleF bar = new RectangleF(rx, y0 + Ui.Pf(24), rw, Ui.Pf(4));
+                using (GraphicsPath bp = Ui.Round(bar, Ui.Pf(2)))
+                using (SolidBrush bb = new SolidBrush(Ui.Lighten(accent, 0.82f)))
+                    g.FillPath(bb, bp);
+                if (prog > 0.01f)
                 {
-                    bool cur = i == stepIdx, done = i < stepIdx;
-                    RectangleF lr = new RectangleF(rx + Ui.Pf(18), ly, rw - Ui.Pf(18), Ui.Pf(18));
-                    if (done) Ui.DrawGlyph(g, Glyph.Check, new RectangleF(rx + Ui.Pf(2), ly + Ui.Pf(3), Ui.Pf(11), Ui.Pf(11)), Ui.Lighten(accent, 0.2f));
-                    else if (cur) Ui.DrawGlyph(g, Glyph.Play, new RectangleF(rx + Ui.Pf(2), ly + Ui.Pf(3), Ui.Pf(11), Ui.Pf(11)), accent);
-                    Ui.Text(g, steps[i], cur ? fStepB : fStep, cur ? Ui.Ink : done ? Ui.Lighten(Ui.Muted, 0.3f) : Ui.Muted, lr, StringAlignment.Near, StringAlignment.Center, false);
-                    ly += Ui.Pf(19);
+                    using (GraphicsPath bp = Ui.Round(new RectangleF(bar.X, bar.Y, Math.Max(bar.Height, bar.Width * prog), bar.Height), Ui.Pf(2)))
+                    using (SolidBrush bb = new SolidBrush(accent))
+                        g.FillPath(bb, bp);
                 }
+                string instr = paused ? "Pause – weiter, wenn du so weit bist." : cur.Text;
+                Ui.Text(g, instr, fInstr, Color.FromArgb(60, 60, 70), new RectangleF(rx, y0 + Ui.Pf(32), rw, Ui.Pf(66)), StringAlignment.Near, StringAlignment.Near, true);
+                string next = stepIdx + 1 < plan.Count ? "Danach: " + plan[stepIdx + 1].Title : "Letzter Schritt";
+                Ui.Text(g, next, fSmall, Ui.Muted, new RectangleF(rx, y0 + Ui.Pf(99), rw, Ui.Pf(18)), StringAlignment.Near, StringAlignment.Center, false);
             }
             else
             {

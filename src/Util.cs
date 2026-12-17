@@ -9,7 +9,7 @@ namespace Fuenfi
     static class AppInfo
     {
         public const string Name = "Fünfi";
-        public const string Version = "1.0";
+        public const string Version = "1.1";
     }
 
     /// <summary>Datenordner: "Daten" neben der exe (portabel), sonst %APPDATA%\Fuenfi.</summary>

@@ -294,7 +294,7 @@ namespace Fuenfi
             tp.Controls.Add(t);
 
             Label intro = Hint("Aus diesen Ideen schlägt Fünfi vor – nie die ganze Liste, sondern eine (oder auf Klick ein paar aus verschiedenen Ecken). "
-                + "Haken raus = Idee pausiert. Schritte mit > trennen, dann teilt Fünfi die Zeit auf und sagt sie an.");
+                + "Haken raus = Idee pausiert. Schrittfolgen: Schritte mit > trennen, je Schritt „Titel: Anleitung (25 s)“ – Fünfi sagt jeden Schritt mit Anleitung an.");
             intro.Margin = new Padding(0, 0, 0, Ui.Px(6));
             t.Controls.Add(intro, 0, 0);
 
@@ -306,7 +306,7 @@ namespace Fuenfi
             lv.HideSelection = false;
             lv.Columns.Add("Kategorie", Ui.Px(110));
             lv.Columns.Add("Idee", Ui.Px(290));
-            lv.Columns.Add("Erster Mini-Schritt / Schritte", Ui.Px(200));
+            lv.Columns.Add("Erster Mini-Schritt / Schrittfolge", Ui.Px(200));
             lv.Columns.Add("Dauer", Ui.Px(60));
             lv.DoubleClick += delegate { EditSelected(); };
             t.Controls.Add(lv, 0, 1);
@@ -385,7 +385,8 @@ namespace Fuenfi
             {
                 int sec = it.DurationSec(cfg);
                 string dur = sec % 60 == 0 ? (sec / 60) + " Min." : sec + " Sek.";
-                ListViewItem li = new ListViewItem(new string[] { it.Category, it.Text, it.Step, dur });
+                string stepCol = it.Steps.Length > 1 ? it.Steps.Length + " Schritte: " + it.StepTitles(", ") : it.Step;
+                ListViewItem li = new ListViewItem(new string[] { it.Category, it.Text, stepCol, dur });
                 li.Checked = it.Enabled;
                 li.ForeColor = it.Enabled ? Ui.Ink : Ui.Muted;
                 lv.Items.Add(li);
@@ -593,7 +594,7 @@ namespace Fuenfi
             ShowInTaskbar = false;
             Font = Ui.F(9f, FontStyle.Regular);
             BackColor = Color.White;
-            ClientSize = new Size(Ui.Px(520), Ui.Px(300));
+            ClientSize = new Size(Ui.Px(600), Ui.Px(400));
 
             TableLayoutPanel t = new TableLayoutPanel();
             t.Dock = DockStyle.Fill;
@@ -613,6 +614,10 @@ namespace Fuenfi
             tbText.Dock = DockStyle.Fill;
             tbStep = new TextBox();
             tbStep.Text = it.Step;
+            tbStep.Multiline = true;
+            tbStep.WordWrap = true;
+            tbStep.ScrollBars = ScrollBars.Vertical;
+            tbStep.Height = Ui.Px(96);
             tbStep.Dock = DockStyle.Fill;
             cOwn = new CheckBox();
             cOwn.Text = "Eigene Dauer:";
@@ -629,12 +634,14 @@ namespace Fuenfi
 
             AddRow(t, "Kategorie", cbCat);
             AddRow(t, "Idee", tbText);
-            AddRow(t, "Erster Mini-Schritt", tbStep);
+            AddRow(t, "Mini-Schritt oder Schrittfolge", tbStep);
             Label hint = new Label();
-            hint.Text = "Für eine angeleitete Runde Schritte mit > trennen, etwa: Müll > Geschirr > Wäsche";
+            hint.Text = "Schrittfolge: Schritte mit > trennen, je Schritt Titel: Anleitung (Sekunden), etwa: "
+                + "Nacken rechts: Kopf zur rechten Schulter neigen (25 s) > Nacken links: Kopf zur linken Schulter neigen (25 s). "
+                + "Schritte ohne Sekundenangabe teilen sich die Session-Dauer.";
             hint.ForeColor = Ui.Muted;
             hint.AutoSize = true;
-            hint.MaximumSize = new Size(Ui.Px(360), 0);
+            hint.MaximumSize = new Size(Ui.Px(440), 0);
             t.Controls.Add(new Label(), 0, t.RowCount);
             t.Controls.Add(hint, 1, t.RowCount);
             t.RowCount++;
@@ -695,7 +702,7 @@ namespace Fuenfi
                     }
                     it.Category = cat.Replace("|", "/");
                     it.Text = text.Replace("|", "/");
-                    it.Step = d.tbStep.Text.Trim().Replace("|", "/");
+                    it.Step = d.tbStep.Text.Replace("\r", " ").Replace("\n", " ").Trim().Replace("|", "/");
                     it.Seconds = d.cOwn.Checked ? (int)d.nSec.Value : 0;
                     return true;
                 }

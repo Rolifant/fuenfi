@@ -11,7 +11,7 @@ Keine Installation nötig. Voraussetzung ist das .NET Framework 4.8, das in Wind
 - **Fertige exe:** unter [Releases](../../releases) herunterladen, in einen eigenen Ordner legen und starten.
 - **Selbst bauen:** Repository herunterladen und `build.cmd` ausführen. Das Skript nutzt den C#-Compiler, den Windows mit dem .NET Framework mitbringt, und erzeugt `Fuenfi.exe`.
 
-Beim ersten Start trägt sich Fünfi in den Autostart ein (abschaltbar in den Einstellungen).
+Beim ersten Start trägt sich Fünfi in den Autostart ein (abschaltbar in den Einstellungen). Startet man die exe erneut, während Fünfi läuft, übernimmt die neue Instanz (praktisch nach einem Update).
 
 | Aktion | Wirkung |
 |---|---|
@@ -51,7 +51,13 @@ Aufräumen | 5-Dinge-Runde | Müll > Geschirr > Wäsche > Dinge mit Platz > Ding
 #aus: Bewegung | Kurze Gassirunde | Leine holen
 ```
 
-Schritte mit `>` werden zu einer angeleiteten Runde mit gleich langen, angesagten Abschnitten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
+Mehrteilige Ideen laufen als **angeleitete Schrittfolge**: Schritte mit `>` trennen, je Schritt `Titel: Anleitung (25 s)`. Fünfi zeigt den aktuellen Schritt mit Anleitung, Restzeit und Vorschau auf den nächsten und sagt jeden Wechsel an. Schritte ohne Sekundenangabe teilen sich die Session-Dauer. Beispiel aus dem Standard-Menü:
+
+```
+Bewegung | Dehnen: Nacken, Schultern, Rücken, Hüfte | Nacken rechts: Kopf langsam zur rechten Schulter neigen … (25 s) > Nacken links: … (25 s) > … > Ausschütteln: … (25 s)
+```
+
+Dieses Dehnprogramm hat 12 Schritte mit festen Haltezeiten, jede Seite einzeln, zusammen 5 Minuten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
 
 ## Ideen dahinter
 

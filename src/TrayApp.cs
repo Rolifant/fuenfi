@@ -141,6 +141,8 @@ namespace Fuenfi
         Icon curIcon;
         string iconKey = "", tipText = "";
         double lastIdle;
+        public const string QuitEventName = "Local\\Fuenfi-Beenden";
+        readonly System.Threading.EventWaitHandle quitEvent;
         string lastMicApps = "";
 
         public TrayApp(bool fromAutostart)
@@ -175,6 +177,16 @@ namespace Fuenfi
             hk.Register(cfg.HotkeysOn);
 
             Autostart.Refresh();
+
+            try
+            {
+                quitEvent = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, QuitEventName);
+                quitEvent.Reset();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Beenden-Signal", ex);
+            }
 
             tick = new Timer();
             tick.Interval = 1000;
@@ -244,6 +256,18 @@ namespace Fuenfi
         void OnTick(object sender, EventArgs e)
         {
             DateTime now = DateTime.Now;
+            try
+            {
+                if (quitEvent != null && quitEvent.WaitOne(0))
+                {
+                    Log.Info("Neue Fünfi-Instanz übernimmt");
+                    ExitApp();
+                    return;
+                }
+            }
+            catch
+            {
+            }
             Snapshot snap;
             try
             {
@@ -414,7 +438,7 @@ namespace Fuenfi
                 MenuItem it = menu.Pick(rnd, req.Reason, hist, null, micro, DateTime.Now, req.ActiveMin);
                 Color acc = NextAccent();
                 NudgeCard c = new NudgeCard(req, it, acc, NextMood(), Texts.Headline(req, cfg, rnd), Texts.Subline(rnd),
-                    Texts.Footer(req, rnd), null, cfg.SessionMin, cfg.MicroSec);
+                    Texts.Footer(req, rnd), null, cfg);
                 c.Act += delegate(string a) { OnCardAction(c, a); };
                 c.FormClosed += delegate { if (card == c) card = null; };
                 card = c;
@@ -438,7 +462,7 @@ namespace Fuenfi
                 + cfg.SessionMin + " Minuten was anderes. Danach darfst du immer aufhören. "
                 + "Ich starte mit Windows und bin still bei Vollbild, Calls und nachts.";
             NudgeCard c = new NudgeCard(r, null, Ui.Accents[0], Mood.Excited, "Hallo, ich bin Fünfi!", "Dein Anstupser für die 5-Minuten-Regel.",
-                "Strg+Alt+5 holt mich jederzeit", body, cfg.SessionMin, cfg.MicroSec);
+                "Strg+Alt+5 holt mich jederzeit", body, cfg);
             c.AutoHideSec = 900;
             c.WobbleSec = 100000;
             c.Act += delegate(string a) { OnCardAction(c, a); };
@@ -582,7 +606,8 @@ namespace Fuenfi
             {
                 int sec = it.DurationSec(cfg);
                 string dur = sec % 60 == 0 ? (sec / 60 == 1 ? "eine Minute" : (sec / 60) + " Minuten") : sec + " Sekunden";
-                string first = it.Steps.Length > 1 ? " Erster Schritt: " + TextUtil.Speakable(it.Steps[0]) + "." : "";
+                List<StepInfo> plan = it.StepPlan(cfg);
+                string first = plan.Count > 1 ? " " + plan.Count + " Schritte. Erster Schritt: " + TextUtil.Speakable(plan[0].Spoken) : "";
                 Voice.Say("Los geht's. " + TextUtil.Speakable(it.Text) + ". " + dur + "." + first);
             }
         }

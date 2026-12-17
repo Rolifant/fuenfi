@@ -43,6 +43,23 @@ namespace Fuenfi
                 mutex = new Mutex(true, "Local\\Fuenfi-5-Minuten", out created);
                 if (!created)
                 {
+                    // Läuft schon: die laufende Fünfi bitten, sich zu beenden (etwa nach einem Update), dann übernehmen
+                    try
+                    {
+                        using (EventWaitHandle quit = new EventWaitHandle(false, EventResetMode.AutoReset, TrayApp.QuitEventName))
+                            quit.Set();
+                        created = mutex.WaitOne(10000);
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        created = true;
+                    }
+                    catch
+                    {
+                    }
+                }
+                if (!created)
+                {
                     MessageBox.Show("Fünfi läuft schon – das kleine Gesicht unten rechts im Infobereich.\n\nTipp: Strg+Alt+5 holt Fünfi hervor.",
                         "Fünfi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 0;
@@ -63,6 +80,7 @@ namespace Fuenfi
                 {
                 }
                 Application.Run(new TrayApp(autostart));
+                try { mutex.ReleaseMutex(); } catch { }
                 GC.KeepAlive(mutex);
                 return 0;
             }

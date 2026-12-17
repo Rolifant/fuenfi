@@ -45,11 +45,12 @@ namespace Fuenfi
             NudgeCard w = new NudgeCard(q, null, Ui.Accents[0], Mood.Excited, "Hallo, ich bin Fünfi!", "Dein Anstupser für die 5-Minuten-Regel.",
                 "Strg+Alt+5 holt mich jederzeit",
                 "Ich wohne unten rechts im Infobereich und stupse dich ab und zu an: 5 Minuten was anderes. Danach darfst du immer aufhören. Ich starte mit Windows und bin still bei Vollbild, Calls und nachts.",
-                5, 30);
+                cfg);
             Snap(w, Path.Combine(dir, "karte_willkommen.png"), delegate { w.PrepareStill(2.2f); });
 
             Session(dir, "session_laeuft.png", menu.Items[3], Ui.Accents[0], 95, false, false, "Angebot Müller, Abschnitt 3", cfg);
             Session(dir, "session_runde.png", menu.Items[0], Ui.Accents[4], 150, false, false, "", cfg);
+            Session(dir, "session_dehnen.png", menu.Items[21], Ui.Accents[4], 80, false, false, "Dran gesessen", cfg);
             Session(dir, "session_ende.png", menu.Items[12], Ui.Accents[5], 300, true, false, "", cfg);
             Session(dir, "session_zurueck.png", menu.Items[3], Ui.Accents[3], 300, true, true, "Angebot Müller, Abschnitt 3", cfg);
 
@@ -75,7 +76,7 @@ namespace Fuenfi
 
         static void Card(string dir, string name, NudgeRequest q, MenuItem it, Color c, Mood m, string head, string sub, string foot, Settings cfg)
         {
-            NudgeCard card = new NudgeCard(q, it, c, m, head, sub, foot, null, cfg.SessionMin, cfg.MicroSec);
+            NudgeCard card = new NudgeCard(q, it, c, m, head, sub, foot, null, cfg);
             Snap(card, Path.Combine(dir, name), delegate { card.PrepareStill(2.6f); });
         }
 
