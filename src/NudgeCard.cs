@@ -410,7 +410,13 @@ namespace Fuenfi
                     StringAlignment.Near, StringAlignment.Near, true);
                 int nSteps = shown.Steps.Length;
                 string step = nSteps > 1 ? shown.StepTitles(" · ") : shown.Step;
-                if (!string.IsNullOrEmpty(step))
+                string tl = shown.TrainingLine;
+                if (tl.Length > 0)
+                {
+                    Ui.Text(g, tl, fStep, Ui.Darken(cc, 0.15f), new RectangleF(sr.X + Ui.Pf(10), sr.Bottom - Ui.Pf(22), sr.Width - Ui.Pf(20), Ui.Pf(18)),
+                        StringAlignment.Near, StringAlignment.Center, false);
+                }
+                else if (!string.IsNullOrEmpty(step))
                 {
                     string prefix = nSteps > 1 ? nSteps + " Schritte: " : "Erster Mini-Schritt: ";
                     Ui.Text(g, prefix + step, fStep, Ui.Muted, new RectangleF(sr.X + Ui.Pf(10), sr.Bottom - Ui.Pf(22), sr.Width - Ui.Pf(20), Ui.Pf(18)),

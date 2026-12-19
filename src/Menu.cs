@@ -15,6 +15,13 @@ namespace Fuenfi
         public int Seconds;
         public int Start;
         public bool Explicit;
+        public bool IsHold;          // (H): Haltezeit mit Steigerung
+
+        /// <summary>Ansage inklusive Haltezeit: „Satz 1. … 25 Sekunden halten.“</summary>
+        public string SpokenFull
+        {
+            get { return IsHold ? Spoken + ". " + Seconds + " Sekunden halten." : Spoken; }
+        }
 
         /// <summary>Für die Sprachausgabe: „Nacken rechts. Kopf langsam …“</summary>
         public string Spoken
@@ -30,6 +37,130 @@ namespace Fuenfi
         public string Step = "";
         public int Seconds;          // 0 = Standarddauer (Session bzw. Zappeln)
         public bool Enabled = true;
+
+        // Regeln (optional, 5. Feld in menue.txt): Abstand=2-3; Gruppe=Beine; Halten=20-60+5
+        public int MinDays, MaxDays;         // frühestens nach MinDays, spätestens nach MaxDays Tagen wieder
+        public string Group = "";            // gemeinsame Erholung mehrerer Ideen (Muskelgruppe)
+        public int HoldStart, HoldMax, HoldStep;
+        public int CurrentHold;              // aktuelle Haltezeit (Laufzeit, aus training.csv)
+        public string TrainingNote = "";     // Laufzeit: „heute dran“, „Erholung, wieder ab morgen“ …
+
+        /// <summary>Anzahl der Halte-Sätze (Schritte mit (H)).</summary>
+        public int HoldSteps
+        {
+            get
+            {
+                int n = 0;
+                foreach (string r in Steps) if (ParseStep(r).IsHold) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Zeile für Karte: „3 Sätze × 25 s halten · heute dran“.</summary>
+        public string TrainingLine
+        {
+            get
+            {
+                List<string> p = new List<string>();
+                int sets = HoldSteps;
+                if (HasHold && sets > 0) p.Add(sets + (sets == 1 ? " Satz" : " Sätze") + " × " + Hold + " s halten");
+                if (TrainingNote.Length > 0) p.Add(TrainingNote);
+                return string.Join(" · ", p.ToArray());
+            }
+        }
+
+        public bool HasRhythm
+        {
+            get { return MinDays > 0; }
+        }
+
+        public bool HasHold
+        {
+            get { return HoldStart > 0; }
+        }
+
+        /// <summary>Schlüssel für die Erholung: Muskelgruppe, sonst die Idee selbst.</summary>
+        public string RecoveryKey
+        {
+            get { return Group.Length > 0 ? "gruppe:" + Group.ToLowerInvariant() : Key; }
+        }
+
+        public int Hold
+        {
+            get { return CurrentHold > 0 ? CurrentHold : HoldStart > 0 ? HoldStart : 30; }
+        }
+
+        public string RulesText
+        {
+            get
+            {
+                List<string> r = new List<string>();
+                if (MinDays > 0) r.Add("Abstand=" + MinDays + (MaxDays > MinDays ? "-" + MaxDays : ""));
+                if (Group.Length > 0) r.Add("Gruppe=" + Group);
+                if (HoldStart > 0) r.Add("Halten=" + HoldStart + (HoldMax > HoldStart ? "-" + HoldMax + "+" + Math.Max(1, HoldStep) : ""));
+                return string.Join("; ", r.ToArray());
+            }
+        }
+
+        /// <summary>Für Menschen: „alle 2–3 Tage, nie an Folgetagen · Gruppe Beine · Halten 20→60 s“</summary>
+        public string RulesDescription
+        {
+            get
+            {
+                List<string> r = new List<string>();
+                if (MinDays > 0)
+                {
+                    string d = MaxDays > MinDays ? "alle " + MinDays + "–" + MaxDays + " Tage" : MinDays == 1 ? "täglich" : "alle " + MinDays + " Tage";
+                    if (MinDays >= 2) d += ", nie an Folgetagen";
+                    r.Add(d);
+                }
+                if (Group.Length > 0) r.Add("Gruppe " + Group);
+                if (HoldStart > 0) r.Add(HoldMax > HoldStart ? "Halten " + HoldStart + "→" + HoldMax + " s (+" + Math.Max(1, HoldStep) + ")" : "Halten " + HoldStart + " s");
+                return string.Join(" · ", r.ToArray());
+            }
+        }
+
+        static readonly Regex RangeRx = new Regex(@"^\s*(\d{1,3})\s*(?:[-–]\s*(\d{1,3}))?\s*$");
+        static readonly Regex HoldRx = new Regex(@"^\s*(\d{1,4})\s*(?:[-–]\s*(\d{1,4})\s*(?:\+\s*(\d{1,3}))?)?\s*s?\s*$");
+
+        public void ParseRules(string text)
+        {
+            MinDays = MaxDays = 0;
+            Group = "";
+            HoldStart = HoldMax = HoldStep = 0;
+            if (string.IsNullOrEmpty(text)) return;
+            foreach (string part in text.Split(';'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = part.Substring(0, eq).Trim().ToLowerInvariant();
+                string v = part.Substring(eq + 1).Trim();
+                if (k == "abstand")
+                {
+                    Match m = RangeRx.Match(v);
+                    if (!m.Success) continue;
+                    int a = int.Parse(m.Groups[1].Value);
+                    int b = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : a;
+                    if (a < 1 || a > 60) continue;
+                    MinDays = a;
+                    MaxDays = Math.Max(a, Math.Min(90, b));
+                }
+                else if (k == "gruppe")
+                {
+                    Group = v.Replace("|", "/").Replace(";", ",");
+                }
+                else if (k == "halten")
+                {
+                    Match m = HoldRx.Match(v);
+                    if (!m.Success) continue;
+                    int a = int.Parse(m.Groups[1].Value);
+                    if (a < 3 || a > 3600) continue;
+                    HoldStart = a;
+                    HoldMax = m.Groups[2].Success ? Math.Max(a, int.Parse(m.Groups[2].Value)) : a;
+                    HoldStep = m.Groups[3].Success ? Math.Max(1, int.Parse(m.Groups[3].Value)) : (HoldMax > a ? 5 : 0);
+                }
+            }
+        }
 
         public MenuItem() { }
 
@@ -56,13 +187,21 @@ namespace Fuenfi
             }
         }
 
+        static readonly Regex HoldMarkRx = new Regex(@"\(\s*H\s*\)\s*\.?\s*$", RegexOptions.IgnoreCase);
         static readonly Regex DurationRx = new Regex(@"\(\s*(\d{1,4})\s*(s|sek\.?|sekunden)\s*\)\s*\.?\s*$", RegexOptions.IgnoreCase);
 
         public static StepInfo ParseStep(string raw)
         {
             StepInfo st = new StepInfo();
             string t = (raw ?? "").Trim();
-            Match m = DurationRx.Match(t);
+            Match hm = HoldMarkRx.Match(t);
+            if (hm.Success)
+            {
+                st.IsHold = true;
+                st.Explicit = true;
+                t = t.Substring(0, hm.Index).Trim();
+            }
+            Match m = hm.Success ? Match.Empty : DurationRx.Match(t);
             if (m.Success)
             {
                 int sec;
@@ -100,6 +239,7 @@ namespace Fuenfi
             foreach (string r in raw)
             {
                 StepInfo st = ParseStep(r);
+                if (st.IsHold) st.Seconds = Hold;
                 plan.Add(st);
                 if (st.Explicit) explicitSum += st.Seconds;
                 else open++;
@@ -167,7 +307,9 @@ namespace Fuenfi
         public string ToLine()
         {
             string line = Category + " | " + Text + " | " + Step;
-            if (Seconds > 0) line += " | " + Seconds;
+            string rules = RulesText;
+            if (Seconds > 0 || rules.Length > 0) line += " | " + (Seconds > 0 ? Seconds.ToString() : "");
+            if (rules.Length > 0) line += " | " + rules;
             return (Enabled ? "" : "#aus: ") + line;
         }
 
@@ -192,6 +334,7 @@ namespace Fuenfi
             m.Step = p.Length > 2 ? p[2].Trim() : "";
             int sec;
             if (p.Length > 3 && int.TryParse(p[3].Trim(), out sec) && sec >= 10 && sec <= 3600) m.Seconds = sec;
+            if (p.Length > 4) m.ParseRules(p[4]);
             m.Enabled = enabled;
             if (m.Category.Length == 0 || m.Text.Length == 0) return null;
             return m;
@@ -207,7 +350,10 @@ namespace Fuenfi
     class TaskMenu
     {
         public const string Micro = "Zappeln";
-        public static readonly string[] Categories = { "Aufräumen", "Putzen", "Bewegung", "Papierkram", "Kopf sortieren", "Gönn dir", Micro };
+        public static readonly string[] Categories = { "Aufräumen", "Putzen", "Bewegung", "Training", "Papierkram", "Kopf sortieren", "Gönn dir", Micro };
+
+        /// <summary>Stand der Trainingsregeln je Idee (Schlüssel: MenuItem.Key); von außen gesetzt, darf null sein.</summary>
+        public Dictionary<string, TrainingStatus> TrainingState;
 
         public List<MenuItem> Items = new List<MenuItem>();
         DateTime loadedStamp = DateTime.MinValue;
@@ -217,7 +363,7 @@ namespace Fuenfi
             get { return Paths.Data("menue.txt"); }
         }
 
-        public const int Version = 2;
+        public const int Version = 3;
 
         public static TaskMenu LoadOrCreate()
         {
@@ -233,9 +379,13 @@ namespace Fuenfi
                 int v = FileVersion();
                 if (v < Version)
                 {
-                    int n = m.Upgrade();
+                    int n = v < 2 ? m.Upgrade() : 0;
+                    int added = m.AddNewDefaults(v);
                     m.Save();
-                    Log.Info("Menü auf Version " + Version + " gebracht: " + n + " Ideen mit genauen Schrittfolgen");
+                    List<string> what = new List<string>();
+                    if (n > 0) what.Add(n + " Ideen mit genauen Schrittfolgen");
+                    if (added > 0) what.Add(added + " neue Trainings-Ideen mit Regeln");
+                    Log.Info("Menü auf Version " + Version + " gebracht" + (what.Count > 0 ? ": " + string.Join(", ", what.ToArray()) : ""));
                 }
             }
             if (m.Items.Count == 0) m.Items = Defaults();
@@ -283,6 +433,25 @@ namespace Fuenfi
             return n;
         }
 
+        /// <summary>Neue Standard-Ideen späterer Versionen ergänzen (nur, wenn noch nicht vorhanden).</summary>
+        public int AddNewDefaults(int fromVersion)
+        {
+            int n = 0;
+            if (fromVersion >= 3) return 0;
+            int at = Items.FindLastIndex(delegate(MenuItem x) { return x.Category == "Bewegung"; });
+            at = at >= 0 ? at + 1 : Items.Count;
+            foreach (MenuItem d in Defaults())
+            {
+                if (d.Category != "Training") continue;
+                bool exists = false;
+                foreach (MenuItem x in Items) if (x.Key == d.Key) exists = true;
+                if (exists) continue;
+                Items.Insert(at++, d);
+                n++;
+            }
+            return n;
+        }
+
         void LoadFile()
         {
             List<MenuItem> list = new List<MenuItem>();
@@ -319,10 +488,15 @@ namespace Fuenfi
             StringBuilder b = new StringBuilder();
             b.AppendLine("# Fünfis 5-Minuten-Menü");
             b.AppendLine("# Menü-Version: " + Version);
-            b.AppendLine("# Eine Idee pro Zeile:   Kategorie | Idee | erster Mini-Schritt oder Schrittfolge | Sekunden (optional)");
+            b.AppendLine("# Eine Idee pro Zeile:   Kategorie | Idee | erster Mini-Schritt oder Schrittfolge | Sekunden (optional) | Regeln (optional)");
             b.AppendLine("# Ohne Sekundenangabe gilt die Session-Dauer aus den Einstellungen (Zappeln: Zappel-Dauer).");
             b.AppendLine("# Schrittfolge: Schritte mit > trennen, je Schritt  Titel: Anleitung (25 s)");
             b.AppendLine("#   Fünfi sagt jeden Schritt mit Anleitung an. Schritte ohne (… s) teilen sich die restliche Session-Zeit.");
+            b.AppendLine("# Regeln (für Training):  Abstand=2-3; Gruppe=Beine; Halten=20-60+5");
+            b.AppendLine("#   Abstand: frühestens nach 2, spätestens nach 3 Tagen wieder (2 = nie an zwei Tagen hintereinander).");
+            b.AppendLine("#   Gruppe: Ideen derselben Muskelgruppe teilen sich die Erholung.");
+            b.AppendLine("#   Halten: (H) in der Schrittfolge wird zur Haltezeit: Start 20 s, Ziel 60 s, Stufe 5 s. Nach jeder Einheit je nach");
+            b.AppendLine("#   Bewertung: leicht +2 Stufen, passt +1, hart bleibt (zweimal hart: −1). Ohne (H)-Regel gelten 30 s.");
             b.AppendLine("# Abschalten ohne zu löschen: Zeile mit  #aus:  beginnen.");
             b.AppendLine("# Kategorien: " + string.Join(", ", Categories) + " (eigene sind auch möglich)");
             b.AppendLine();
@@ -375,6 +549,27 @@ namespace Fuenfi
             d.Add(new MenuItem("Bewegung", "Kniebeugen und Wadenheben im Wechsel", "Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen (45 s) > Wadenheben 1: 15-mal auf die Zehenspitzen und langsam ab (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 2: 10-mal, ruhig und gleichmäßig (45 s) > Wadenheben 2: 15-mal, oben kurz halten (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 3: 10-mal, so tief wie es angenehm ist (45 s) > Wadenheben 3: 15-mal (35 s) > Ausklang: ein paar Schritte gehen, durchatmen (20 s)", 0));
             d.Add(new MenuItem("Bewegung", "Kurze Gassirunde", "Leine holen", 0));
             d.Add(new MenuItem("Bewegung", "Ein Lied laut und dazu bewegen", "Lieblingslied anmachen", 0));
+            // Training (mit Regeln: Rhythmus, Muskelgruppe, Steigerung der Haltezeit)
+            MenuItem wand = new MenuItem("Training", "Wandsitz",
+                "Aufwärmen: 10 lockere Kniebeugen, Beine ausschütteln (40 s) > "
+                + "Satz 1: Rücken an die Wand, Füße schulterbreit vor dem Körper, so tief rutschen, dass die Knie über den Fersen bleiben. Anfangs gern weniger tief als 90 Grad. Ruhig weiteratmen (H) > "
+                + "Pause: aufstehen, Beine locker ausschütteln (60 s) > "
+                + "Satz 2: wieder an die Wand, gleiche Position, weiteratmen, nicht pressen (H) > "
+                + "Pause: ein paar Schritte gehen (60 s) > "
+                + "Satz 3: letzter Satz, gleichmäßig atmen (H) > "
+                + "Lockern: Oberschenkel vorn dehnen, Ferse zum Po, je Seite 15 Sekunden (30 s)", 0);
+            wand.ParseRules("Abstand=2-3; Gruppe=Beine; Halten=20-60+5");
+            d.Add(wand);
+            MenuItem plank = new MenuItem("Training", "Unterarmstütz (Plank)",
+                "Aufwärmen: Vierfüßlerstand, Rücken abwechselnd rund und hohl machen (40 s) > "
+                + "Satz 1: Unterarme unter den Schultern, Körper gerade von Kopf bis Ferse, Bauch und Po fest. Zu schwer: Knie am Boden lassen. Weiteratmen (H) > "
+                + "Pause: auf die Knie, locker lassen (45 s) > "
+                + "Satz 2: gleiche Position, Hüfte nicht durchhängen lassen (H) > "
+                + "Pause: locker lassen (45 s) > "
+                + "Satz 3: letzter Satz, ruhig atmen, nicht pressen (H) > "
+                + "Lockern: Kindhaltung, auf die Fersen setzen, Arme nach vorn, Rücken lang (30 s)", 0);
+            plank.ParseRules("Abstand=2-3; Gruppe=Rumpf; Halten=15-60+5");
+            d.Add(plank);
             // Papierkram
             d.Add(new MenuItem("Papierkram", "Post öffnen und sortieren", "Öffnen: alle Umschläge auf > Sortieren: Müll, Ablage, zu erledigen > Wegbringen: Müll weg, Ablage auf den Stapel, To-dos auf den Schreibtisch", 0));
             d.Add(new MenuItem("Papierkram", "Einen Brief abheften", "Ordner aufschlagen", 0));
@@ -444,6 +639,7 @@ namespace Fuenfi
             {
                 case Reason.Meeting:
                     if (cat == "Bewegung") w *= 3.0;
+                    else if (cat == "Training") w *= 2.0;
                     else if (cat == "Gönn dir") w *= 2.0;
                     else if (cat == "Papierkram") w *= 0.3;
                     else if (cat == "Kopf sortieren") w *= 0.5;
@@ -460,25 +656,39 @@ namespace Fuenfi
             if (now.Hour >= 20 || now.Hour < 7)
             {
                 if (cat == "Putzen") w *= 0.4;
+                if (cat == "Training") w *= 0.3;
                 if (cat == "Papierkram") w *= 0.5;
             }
             return w;
+        }
+
+        bool Blocked(MenuItem it)
+        {
+            TrainingStatus st;
+            return TrainingState != null && TrainingState.TryGetValue(it.Key, out st) && st.HasRule && st.Blocked;
         }
 
         List<MenuItem> Pool(bool micro)
         {
             List<MenuItem> pool = new List<MenuItem>();
             foreach (MenuItem it in Items)
-                if (it.Enabled && it.IsMicro == micro) pool.Add(it);
+                if (it.Enabled && it.IsMicro == micro && !Blocked(it)) pool.Add(it);
             if (pool.Count == 0)
                 foreach (MenuItem it in Defaults())
-                    if (it.IsMicro == micro) pool.Add(it);
+                    if (it.IsMicro == micro && !it.HasRhythm) pool.Add(it);
             return pool;
         }
 
         double Weight(MenuItem it, Reason reason, History h, DateTime now, int activeMin)
         {
             double w = CategoryWeight(it.Category, reason, now, activeMin);
+            TrainingStatus ts;
+            if (TrainingState != null && TrainingState.TryGetValue(it.Key, out ts) && ts.HasRule)
+            {
+                if (ts.Overdue) w *= 5;
+                else if (ts.Due) w *= 3;
+                if (ts.DoneToday) w = 0;
+            }
             if (h != null)
             {
                 DateTime t;
@@ -506,6 +716,43 @@ namespace Fuenfi
                 if (x2 <= 0) return pool[i];
             }
             return pool[pool.Count - 1];
+        }
+
+        /// <summary>
+        /// Trainings-Vorrang: Ist eine Idee mit Rhythmus fällig (und heute noch nicht erledigt), schlägt Fünfi sie vor –
+        /// höchstens alle 2 Stunden und nur tagsüber. Am letzten Tag des Rhythmus zuerst.
+        /// </summary>
+        public MenuItem DueTraining(Random r, History h, DateTime now)
+        {
+            if (TrainingState == null || now.Hour < 7 || now.Hour >= 21) return null;
+            MenuItem best = null;
+            int bestRank = 0, ties = 0;
+            foreach (MenuItem it in Items)
+            {
+                TrainingStatus st;
+                if (!it.Enabled || it.IsMicro || !TrainingState.TryGetValue(it.Key, out st)) continue;
+                if (!st.HasRule || !st.Due || st.DoneToday) continue;
+                DateTime t;
+                if (h != null && h.LastOffered.TryGetValue(it.Key, out t) && (now - t).TotalHours < 2) continue;
+                int rank = st.Overdue ? 4 : st.LastChance ? 3 : st.Never ? 1 : 2;
+                if (rank > bestRank)
+                {
+                    best = it;
+                    bestRank = rank;
+                    ties = 1;
+                }
+                else if (rank == bestRank && r.Next(++ties) == 0)
+                {
+                    best = it;
+                }
+            }
+            return best;
+        }
+
+        public MenuItem Find(string key)
+        {
+            foreach (MenuItem it in Items) if (it.Key == key) return it;
+            return null;
         }
 
         /// <summary>Wenige Alternativen aus möglichst verschiedenen Kategorien – keine lange Liste.</summary>

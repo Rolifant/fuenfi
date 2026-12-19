@@ -54,6 +54,25 @@ namespace Fuenfi
             Session(dir, "session_ende.png", menu.Items[12], Ui.Accents[5], 300, true, false, "", cfg);
             Session(dir, "session_zurueck.png", menu.Items[3], Ui.Accents[3], 300, true, true, "Angebot Müller, Abschnitt 3", cfg);
 
+            // Training: Karte, Halte-Satz, Bewertung, Rückmeldung, Regeln
+            MenuItem wand = menu.Items.Find(delegate(MenuItem x) { return x.Text == "Wandsitz"; });
+            if (wand != null)
+            {
+                wand.CurrentHold = 25;
+                wand.TrainingNote = "heute dran";
+                q = new NudgeRequest(); q.Reason = Reason.Interval; q.ActiveMin = 48; q.Breakpoint = "Denkpause";
+                Card(dir, "karte_training.png", q, wand, Ui.Accents[0], Mood.Excited, "Heute ist Trainingstag.", "Danach darfst du sofort aufhören. Ehrenwort.", Texts.Footer(q, r), cfg);
+                Color tc = Ui.CategoryColor("Training");
+                Session(dir, "session_training.png", wand, tc, 40 + 25 + 60 + 9, false, false, "", cfg);
+                SessionForm sr = new SessionForm(wand, tc, wand.DurationSec(cfg), cfg, 12);
+                Snap(sr, Path.Combine(dir, "training_bewertung.png"), delegate { sr.Simulate(wand.DurationSec(cfg), true, false, ""); });
+                SessionForm sf2 = new SessionForm(wand, tc, wand.DurationSec(cfg), cfg, 12);
+                sf2.TrainingDone = delegate(int sets, int planned, string rating) { return "Nächstes Mal 30 s je Satz. Wieder dran ab übermorgen."; };
+                Snap(sf2, Path.Combine(dir, "training_rueckmeldung.png"), delegate { sf2.Simulate(wand.DurationSec(cfg), true, false, ""); sf2.SimulateRate("passt"); });
+                Form d = ItemDialog.ForPreview(wand);
+                Snap(d, Path.Combine(dir, "training_regeln.png"), delegate { });
+            }
+
             AnchorForm a = new AnchorForm(2);
             Snap(a, Path.Combine(dir, "fels.png"), delegate { a.Simulate(1, 2.6f); });
 

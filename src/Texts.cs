@@ -132,6 +132,20 @@ namespace Fuenfi
             }
         }
 
+        static readonly string[] TrainingHead =
+        {
+            "Heute ist Trainingstag.",
+            "Deine Muskeln sind wieder erholt.",
+            "Zeit für ein bisschen Kraft?",
+            "Kurz stark sein?",
+            "Dein Training wäre wieder dran."
+        };
+
+        public static string TrainingHeadline(Random r)
+        {
+            return Pick("train", TrainingHead, r);
+        }
+
         public static string Subline(Random r)
         {
             return Pick("sub", Sub, r);

@@ -122,6 +122,7 @@ namespace Fuenfi
         readonly Settings cfg;
         readonly TaskMenu menu;
         readonly History hist;
+        readonly TrainingLog tlog;
         readonly Engine engine;
         readonly IContextSource ctx;
         readonly Random rnd = new Random();
@@ -129,7 +130,7 @@ namespace Fuenfi
         readonly ContextMenuStrip cms;
         readonly Timer tick;
         readonly HotkeyWindow hk;
-        ToolStripMenuItem miStatus, miResume;
+        ToolStripMenuItem miStatus, miResume, miTraining;
 
         NudgeCard card;
         SessionForm session;
@@ -150,6 +151,8 @@ namespace Fuenfi
             cfg = Settings.Load();
             menu = TaskMenu.LoadOrCreate();
             hist = History.Load();
+            tlog = TrainingLog.Load();
+            RefreshTraining();
             engine = new Engine(cfg, rnd);
             LoadState();
             engine.Due += OnDue;
@@ -358,6 +361,9 @@ namespace Fuenfi
             m.Items.Add(now5);
             m.Items.Add(new ToolStripMenuItem("30 Sekunden zappeln", null, delegate { StartMicro(Reason.Manual); }));
             m.Items.Add(new ToolStripMenuItem("Fels in der Brandung   (Strg+Alt+F)", null, delegate { ShowAnchor(); }));
+            miTraining = new ToolStripMenuItem("Training");
+            miTraining.DropDownItems.Add("…");
+            m.Items.Add(miTraining);
             m.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem pause = new ToolStripMenuItem("Pause");
             pause.DropDownItems.Add(new ToolStripMenuItem("30 Minuten", null, delegate { Pause(30); }));
@@ -378,8 +384,135 @@ namespace Fuenfi
                 DateTime now = DateTime.Now;
                 miStatus.Text = engine.Status(now) + "  ·  heute " + hist.StartsSince(DateTime.Today) + " Anläufe";
                 miResume.Visible = now < engine.PausedUntil;
+                FillTrainingMenu(now);
             };
             return m;
+        }
+
+        // ---------- Training ----------
+
+        void RefreshTraining()
+        {
+            menu.ReloadIfChanged();
+            menu.TrainingState = tlog.Compute(menu.Items, DateTime.Now);
+        }
+
+        List<MenuItem> TrainingItems()
+        {
+            List<MenuItem> r = new List<MenuItem>();
+            foreach (MenuItem it in menu.Items)
+                if (it.Enabled && (it.HasRhythm || it.HasHold)) r.Add(it);
+            return r;
+        }
+
+        void FillTrainingMenu(DateTime now)
+        {
+            RefreshTraining();
+            List<MenuItem> items = TrainingItems();
+            miTraining.DropDownItems.Clear();
+            miTraining.Visible = items.Count > 0;
+            int due = 0;
+            foreach (MenuItem it in items)
+            {
+                MenuItem item = it;
+                TrainingStatus st;
+                menu.TrainingState.TryGetValue(it.Key, out st);
+                if (st != null && st.HasRule && st.Due && !st.DoneToday) due++;
+                ToolStripMenuItem head = new ToolStripMenuItem(TextUtil.Clip(it.Text, 40) + (it.TrainingNote.Length > 0 ? "  –  " + it.TrainingNote : ""));
+                if (st != null && st.HasRule && st.Due && !st.DoneToday) head.Font = new Font(head.Font, FontStyle.Bold);
+                string sets = it.HasHold && it.HoldSteps > 0 ? " (" + it.HoldSteps + " × " + it.Hold + " s)" : "";
+                head.DropDownItems.Add(new ToolStripMenuItem("Jetzt starten" + sets, null, delegate { StartTraining(item); }));
+                ToolStripMenuItem today = new ToolStripMenuItem("Heute ohne Fünfi erledigt", null, delegate { ManualDone(item, DateTime.Today); });
+                today.Enabled = st == null || !st.DoneToday;
+                head.DropDownItems.Add(today);
+                head.DropDownItems.Add(new ToolStripMenuItem("Gestern erledigt", null, delegate { ManualDone(item, DateTime.Today.AddDays(-1)); }));
+                if (st != null && st.DoneToday)
+                    head.DropDownItems.Add(new ToolStripMenuItem("Heutigen Eintrag löschen", null, delegate
+                    {
+                        int n = tlog.RemoveDay(item, DateTime.Today);
+                        Log.Info("Training: heutiger Eintrag gelöscht (" + item.Text + ", " + n + ")");
+                        RefreshTraining();
+                    }));
+                if (it.HasHold)
+                {
+                    ToolStripMenuItem hold = new ToolStripMenuItem("Haltezeit fürs nächste Mal");
+                    int step = Math.Max(1, it.HoldStep > 0 ? it.HoldStep : 5);
+                    int max = Math.Max(it.HoldStart, it.HoldMax);
+                    int from = Math.Max(5, Math.Min(it.Hold, it.HoldStart) - 2 * step);
+                    for (int v = from; v <= max && hold.DropDownItems.Count < 20; v += step)
+                    {
+                        int val = v;
+                        ToolStripMenuItem hv = new ToolStripMenuItem(val + " s", null, delegate
+                        {
+                            tlog.SetHold(item, val, DateTime.Now);
+                            Log.Info("Training: Haltezeit " + item.Text + " auf " + val + " s gesetzt");
+                            RefreshTraining();
+                        });
+                        hv.Checked = val == it.Hold;
+                        hold.DropDownItems.Add(hv);
+                    }
+                    head.DropDownItems.Add(hold);
+                }
+                head.DropDownItems.Add(new ToolStripSeparator());
+                ToolStripMenuItem rules = new ToolStripMenuItem("Regeln: " + (it.RulesDescription.Length > 0 ? it.RulesDescription : "keine"));
+                rules.Enabled = false;
+                head.DropDownItems.Add(rules);
+                miTraining.DropDownItems.Add(head);
+            }
+            miTraining.DropDownItems.Add(new ToolStripSeparator());
+            miTraining.DropDownItems.Add(new ToolStripMenuItem("Regeln und Übungen bearbeiten …", null, delegate { OpenSettings(2); }));
+            miTraining.Text = due > 0 ? "Training  (" + due + " dran)" : "Training";
+            miTraining.Font = due > 0 ? new Font(miTraining.Font, FontStyle.Bold) : new Font(miTraining.Font, FontStyle.Regular);
+        }
+
+        void StartTraining(MenuItem it)
+        {
+            RefreshTraining();
+            MenuItem cur = menu.Find(it.Key) ?? it;
+            TrainingStatus st;
+            if (menu.TrainingState != null && menu.TrainingState.TryGetValue(cur.Key, out st) && st.HasRule && (st.Blocked || st.DoneToday))
+            {
+                string why = st.DoneToday
+                    ? cur.Text + " hast du heute schon gemacht."
+                    : (st.LastBy != cur.Text ? "Die Gruppe „" + cur.Group + "“ erholt sich noch (" + st.LastBy + " " + TrainingLog.Day(st.LastDay, DateTime.Today) + ")."
+                                             : cur.Text + " war " + TrainingLog.Day(st.LastDay, DateTime.Today) + " dran.");
+                string text = why + " Wieder dran ab " + TrainingLog.Day(st.NextFrom, DateTime.Today) + ".\n\nTrotzdem jetzt trainieren?";
+                if (MessageBox.Show(text, "Fünfi – Erholung", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            }
+            StartSession(cur, Reason.Manual, Ui.CategoryColor(cur.Category));
+        }
+
+        void ManualDone(MenuItem it, DateTime day)
+        {
+            RefreshTraining();
+            MenuItem cur = menu.Find(it.Key) ?? it;
+            DateTime at = day.Date == DateTime.Today ? DateTime.Now : day.Date.AddHours(12);
+            tlog.Record(cur, tlog.CurrentHold(cur), 0, cur.HoldSteps, "ohne Fünfi", at);
+            Log.Info("Training: " + cur.Text + " als erledigt eingetragen (" + TrainingLog.Day(day, DateTime.Today) + ")");
+            RefreshTraining();
+        }
+
+        /// <summary>Einheit eintragen und Rückmeldung für das Session-Fenster liefern.</summary>
+        string RecordTraining(MenuItem it, int hold, int sets, int planned, string rating)
+        {
+            if (it.HasHold && planned > 0 && sets <= 0) return null;
+            TrainingEntry e = tlog.Record(it, hold, sets, planned, rating, DateTime.Now);
+            Log.Info("Training: " + it.Text + " – " + rating + (it.HasHold ? ", " + sets + "/" + planned + " Sätze à " + hold + " s, nächstes Mal " + e.NextHold + " s" : ""));
+            RefreshTraining();
+            MenuItem cur = menu.Find(it.Key) ?? it;
+            string next = "";
+            if (it.HasHold)
+            {
+                int max = Math.Max(it.HoldStart, it.HoldMax);
+                if (e.NextHold > hold) next = "Nächstes Mal " + e.NextHold + " s je Satz.";
+                else if (e.NextHold < hold) next = "Nächstes Mal etwas kürzer: " + e.NextHold + " s.";
+                else if (hold >= max && it.HoldMax > it.HoldStart) next = "Ziel " + max + " s erreicht! Im Menü kannst du es erhöhen.";
+                else next = "Nächstes Mal wieder " + hold + " s.";
+            }
+            TrainingStatus st;
+            if (cur.HasRhythm && menu.TrainingState != null && menu.TrainingState.TryGetValue(cur.Key, out st) && st.NextFrom != DateTime.MinValue)
+                next += (next.Length > 0 ? " " : "") + "Wieder dran ab " + TrainingLog.Day(st.NextFrom, DateTime.Today) + ".";
+            return next.Length > 0 ? next : null;
         }
 
         void Pause(int minutes)
@@ -433,11 +566,13 @@ namespace Fuenfi
             if (card != null || session != null) return;
             try
             {
-                menu.ReloadIfChanged();
+                RefreshTraining();
                 bool micro = req.Reason == Reason.Restless;
-                MenuItem it = menu.Pick(rnd, req.Reason, hist, null, micro, DateTime.Now, req.ActiveMin);
+                MenuItem it = micro ? null : menu.DueTraining(rnd, hist, DateTime.Now);
+                bool training = it != null;
+                if (it == null) it = menu.Pick(rnd, req.Reason, hist, null, micro, DateTime.Now, req.ActiveMin);
                 Color acc = NextAccent();
-                NudgeCard c = new NudgeCard(req, it, acc, NextMood(), Texts.Headline(req, cfg, rnd), Texts.Subline(rnd),
+                NudgeCard c = new NudgeCard(req, it, acc, NextMood(), training ? Texts.TrainingHeadline(rnd) : Texts.Headline(req, cfg, rnd), Texts.Subline(rnd),
                     Texts.Footer(req, rnd), null, cfg);
                 c.Act += delegate(string a) { OnCardAction(c, a); };
                 c.FormClosed += delegate { if (card == c) card = null; };
@@ -574,7 +709,7 @@ namespace Fuenfi
 
         void StartMicro(Reason reason)
         {
-            menu.ReloadIfChanged();
+            RefreshTraining();
             MenuItem it = menu.Pick(rnd, reason, hist, null, true, DateTime.Now, 0);
             StartSession(it, reason, NextAccent());
         }
@@ -587,8 +722,20 @@ namespace Fuenfi
                 session.Activate();
                 return;
             }
+            if (it.HasRhythm || it.HasHold)
+            {
+                RefreshTraining();
+                MenuItem fresh = menu.Find(it.Key);
+                if (fresh != null) it = fresh;
+            }
             int nr = hist.TotalStarts + 1;
             SessionForm s = new SessionForm(it, acc, it.DurationSec(cfg), cfg, nr);
+            if (it.HasRhythm || it.HasHold)
+            {
+                MenuItem ti = it;
+                int hold = it.Hold;
+                s.TrainingDone = delegate(int sets, int planned, string rating) { return RecordTraining(ti, hold, sets, planned, rating); };
+            }
             s.Outcome += delegate(string outcome, int secs)
             {
                 hist.Add(reason, it, outcome, secs);
@@ -605,10 +752,14 @@ namespace Fuenfi
             if (cfg.SpeechOn)
             {
                 int sec = it.DurationSec(cfg);
-                string dur = sec % 60 == 0 ? (sec / 60 == 1 ? "eine Minute" : (sec / 60) + " Minuten") : sec + " Sekunden";
+                string dur = sec % 60 == 0 ? (sec / 60 == 1 ? "eine Minute" : (sec / 60) + " Minuten")
+                           : sec < 120 ? sec + " Sekunden"
+                           : "etwa " + (int)Math.Round(sec / 60.0) + " Minuten";
                 List<StepInfo> plan = it.StepPlan(cfg);
-                string first = plan.Count > 1 ? " " + plan.Count + " Schritte. Erster Schritt: " + TextUtil.Speakable(plan[0].Spoken) : "";
-                Voice.Say("Los geht's. " + TextUtil.Speakable(it.Text) + ". " + dur + "." + first);
+                int sets = it.HasHold ? it.HoldSteps : 0;
+                string what = sets > 0 ? " " + sets + (sets == 1 ? " Satz à " : " Sätze à ") + it.Hold + " Sekunden." : "";
+                string first = plan.Count > 1 ? " " + plan.Count + " Schritte. Erster Schritt: " + TextUtil.Speakable(plan[0].SpokenFull) : "";
+                Voice.Say("Los geht's. " + TextUtil.Speakable(it.Text) + ". " + dur + "." + what + first);
             }
         }
 
@@ -641,6 +792,7 @@ namespace Fuenfi
                 Sound.Enabled = cfg.SoundOn;
                 Voice.Enabled = cfg.SpeechOn;
                 hk.Register(cfg.HotkeysOn);
+                RefreshTraining();
                 engine.NewTarget(1.0);
                 UpdateTray(DateTime.Now, true);
             };

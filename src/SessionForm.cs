@@ -15,6 +15,9 @@ namespace Fuenfi
     {
         public event Action<string, int> Outcome;
 
+        /// <summary>Training: (geschaffte Sätze, geplante Sätze, Bewertung) → Rückmeldung für die Anzeige (oder null).</summary>
+        public Func<int, int, string, string> TrainingDone;
+
         readonly MenuItem item;
         readonly Color accent;
         readonly Settings cfg;
@@ -27,13 +30,18 @@ namespace Fuenfi
         double reportedUpTo;     // bereits gemeldete Sekunden
         bool paused, countUp, ended, away, welcomedBack, earlyDone;
         int stepIdx = -1;
+        readonly bool isTraining;   // Idee mit Regeln: am Ende kein „Nochmal“
+        readonly int holdPlanned;   // Halte-Sätze in der Runde
+        bool askRating, trainingReported;
+        string trainingFeedback;
+        int lastCue = -1;
         DateTime last = DateTime.Now, endedAt;
         float time, blinkT = -1f, nextBlink = 2f;
         Mood mood = Mood.Working;
         string endHead = "", endSub = "", backLine = "";
 
         readonly TextBox tbMark;
-        readonly PillButton bPause, bDone, bCancel, bBack, bPlus, bFree;
+        readonly PillButton bPause, bDone, bCancel, bBack, bPlus, bFree, bEasy, bOk, bHard;
         readonly Timer timer;
         readonly int W, H;
         readonly Font fCat, fTitle, fTime, fSmall, fStep, fStepB, fEndHead, fEnd, fStepTitle, fInstr;
@@ -50,6 +58,8 @@ namespace Fuenfi
             total = Math.Max(10, seconds);
             plan = it.StepPlan(s);
             anlaufNr = anlaufNummer;
+            isTraining = it.HasRhythm || it.HasHold;
+            foreach (StepInfo st in plan) if (st.IsHold) holdPlanned++;
 
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = true;
@@ -90,6 +100,12 @@ namespace Fuenfi
             bBack = Btn("Zurück an den PC", true, false, Glyph.Back);
             bPlus = Btn(plan.Count > 1 ? "Nochmal" : "+" + cfg.SessionMin + " Min.", false, false, Glyph.Plus);
             bFree = Btn("Ohne Uhr weiter", false, true, Glyph.None);
+            bEasy = Btn("Leicht", false, false, Glyph.None);
+            bOk = Btn("Passt", true, false, Glyph.Check);
+            bHard = Btn("Hart", false, false, Glyph.None);
+            bEasy.Click += delegate { Rate("leicht"); };
+            bOk.Click += delegate { Rate("passt"); };
+            bHard.Click += delegate { Rate("hart"); };
 
             bPause.Click += delegate { TogglePause(); };
             bDone.Click += delegate { FinishNow(); };
@@ -123,11 +139,13 @@ namespace Fuenfi
 
         void ShowButtons(bool end)
         {
-            PillButton[] run = { bDone, bPause, bCancel };
-            PillButton[] fin = { bBack, bPlus, bFree };
-            foreach (PillButton b in run) b.Visible = !end;
-            foreach (PillButton b in fin) b.Visible = end;
-            PillButton[] row = end ? fin : run;
+            PillButton[] all = { bDone, bPause, bCancel, bBack, bPlus, bFree, bEasy, bOk, bHard };
+            PillButton[] row;
+            if (!end) row = new PillButton[] { bDone, bPause, bCancel };
+            else if (askRating) row = new PillButton[] { bEasy, bOk, bHard };
+            else if (isTraining) row = new PillButton[] { bBack };
+            else row = new PillButton[] { bBack, bPlus, bFree };
+            foreach (PillButton b in all) b.Visible = Array.IndexOf(row, b) >= 0;
             int y = H - Ui.Px(50);
             int x = Ui.Px(20);
             foreach (PillButton b in row)
@@ -170,6 +188,12 @@ namespace Fuenfi
             }
         }
 
+        /// <summary>Für Bildschirmfotos/Test: Bewertung am Ende.</summary>
+        public void SimulateRate(string rating)
+        {
+            Rate(rating);
+        }
+
         void OnTick(object sender, EventArgs e)
         {
             DateTime now = DateTime.Now;
@@ -194,6 +218,7 @@ namespace Fuenfi
             if (!ended && !countUp)
             {
                 UpdateStep(true);
+                Cues();
                 if (elapsed >= total) EnterEnd(true);
             }
 
@@ -201,7 +226,7 @@ namespace Fuenfi
             {
                 if (!away && !welcomedBack && (now - endedAt).TotalSeconds < 3 && ExternalIdleSec > 45) away = true;
                 CheckReturn();
-                double idleLimit = away ? 600 : 90;
+                double idleLimit = away ? 600 : askRating ? 300 : 90;
                 if ((now - endedAt).TotalSeconds > idleLimit && ExternalIdleSec < 5 && !away) Close();
             }
             Invalidate();
@@ -220,9 +245,62 @@ namespace Fuenfi
                 if (announce && !first)
                 {
                     if (cfg.SoundOn) Sound.Tick();
-                    if (cfg.SpeechOn) Voice.Say(TextUtil.Speakable(plan[idx].Spoken));
+                    if (cfg.SpeechOn) Voice.Say(TextUtil.Speakable(plan[idx].SpokenFull));
                 }
             }
+        }
+
+        /// <summary>Halte-Sätze: „Halbzeit“, „Noch zehn Sekunden“, die letzten drei Sekunden ticken; Pause davor: „Gleich geht's weiter“.</summary>
+        void Cues()
+        {
+            if (paused || stepIdx < 0 || stepIdx >= plan.Count) return;
+            StepInfo cur = plan[stepIdx];
+            int left = (int)Math.Ceiling(cur.Start + cur.Seconds - elapsed - 0.001);
+            if (left == lastCue) return;
+            lastCue = left;
+            if (cur.IsHold)
+            {
+                if (left == 10 && cur.Seconds >= 20) { if (cfg.SpeechOn) Voice.Say("Noch zehn Sekunden."); }
+                else if (cur.Seconds >= 40 && left == cur.Seconds / 2) { if (cfg.SpeechOn) Voice.Say("Halbzeit."); }
+                else if (left >= 1 && left <= 3 && cfg.SoundOn) Sound.Tick();
+            }
+            else if (stepIdx + 1 < plan.Count && plan[stepIdx + 1].IsHold && cur.Seconds >= 20 && left == 5)
+            {
+                if (cfg.SpeechOn) Voice.Say("Gleich geht's weiter.");
+            }
+        }
+
+        int SetsDone()
+        {
+            int n = 0;
+            foreach (StepInfo st in plan)
+                if (st.IsHold && elapsed + 0.5 >= st.Start + st.Seconds) n++;
+            return n;
+        }
+
+        void ReportTraining(string rating)
+        {
+            if (trainingReported || TrainingDone == null) return;
+            trainingReported = true;
+            try
+            {
+                trainingFeedback = TrainingDone(SetsDone(), holdPlanned, rating);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Training eintragen", ex);
+            }
+        }
+
+        void Rate(string rating)
+        {
+            askRating = false;
+            ReportTraining(rating);
+            if (trainingFeedback != null) endSub = trainingFeedback;
+            mood = rating == "hart" ? Mood.Hopeful : Mood.Proud;
+            endedAt = DateTime.Now;
+            ShowButtons(true);
+            Invalidate();
         }
 
         void EnterEnd(bool sound)
@@ -240,10 +318,30 @@ namespace Fuenfi
             int secs = (int)Math.Round(elapsed);
             Report(outcome ?? (reportedUpTo > 0 ? "verlängert" : "geschafft"), secs);
             if (IsHandleCreated) Native.TopmostNoActivate(Handle);
+            if (isTraining && !trainingReported && outcome == null)
+            {
+                int sets = SetsDone();
+                if (holdPlanned > 0 && sets >= holdPlanned && item.HasHold)
+                {
+                    askRating = true;
+                    endSub = "Wie war's? Danach richte ich die Haltezeit fürs nächste Mal.";
+                }
+                else if (holdPlanned > 0 && item.HasHold)
+                {
+                    if (sets > 0) ReportTraining("abgebrochen");
+                    endHead = sets > 0 ? "Gut gemacht!" : endHead;
+                    if (trainingFeedback != null) endSub = sets + " von " + holdPlanned + " Sätzen. " + trainingFeedback;
+                }
+                else
+                {
+                    ReportTraining("erledigt");
+                    if (trainingFeedback != null) endSub = trainingFeedback;
+                }
+            }
             if (sound)
             {
                 if (cfg.SoundOn) Sound.Chime();
-                if (cfg.SpeechOn) Voice.Say("Geschafft. Du darfst jetzt aufhören.");
+                if (cfg.SpeechOn) Voice.Say(askRating ? "Geschafft. Wie war's?" : "Geschafft. Du darfst jetzt aufhören.");
             }
             ShowButtons(true);
         }
@@ -265,7 +363,7 @@ namespace Fuenfi
                 mood = Mood.Wink;
                 backLine = tbMark.Text.Trim().Length > 0
                     ? "Willkommen zurück! Du warst bei: " + tbMark.Text.Trim()
-                    : "Willkommen zurück! " + (item.IsMicro ? "Kurz bewegt." : cfg.SessionMin + " Minuten im echten Leben.");
+                    : "Willkommen zurück! " + (isTraining ? "Training geschafft." : item.IsMicro ? "Kurz bewegt." : cfg.SessionMin + " Minuten im echten Leben.");
                 Invalidate();
             }
         }
@@ -301,8 +399,14 @@ namespace Fuenfi
         /// <summary>Meldet die laufende Phase beim vorzeitigen Schließen.</summary>
         void ReportOpen()
         {
+            if (askRating && !trainingReported) ReportTraining("unbewertet");
             if (ended) return;
             ended = true;
+            if (isTraining && !countUp)
+            {
+                if (item.HasHold && holdPlanned > 0) { if (SetsDone() > 0) ReportTraining("abgebrochen"); }
+                else if (elapsed >= total / 2.0) ReportTraining("abgebrochen");
+            }
             if (Outcome == null) return;
             if (countUp) Outcome("ohne Uhr", (int)Math.Round(elapsed));
             else Outcome("abgebrochen", (int)Math.Round(elapsed));
@@ -437,8 +541,9 @@ namespace Fuenfi
             if (ended)
             {
                 Ui.Text(g, endHead, fEndHead, Ui.Ink, new RectangleF(rx, ty, rw, Ui.Pf(28)), StringAlignment.Center, StringAlignment.Center, false);
-                string sub = welcomedBack ? backLine : endSub;
-                Ui.Text(g, sub, fEnd, welcomedBack ? Ui.Darken(accent, 0.25f) : Ui.Muted, new RectangleF(rx - Ui.Pf(6), ty + Ui.Pf(28), rw + Ui.Pf(12), Ui.Pf(78)), StringAlignment.Center, StringAlignment.Near, true);
+                bool showBack = welcomedBack && !askRating && trainingFeedback == null;
+                string sub = showBack ? backLine : endSub;
+                Ui.Text(g, sub, fEnd, showBack || trainingFeedback != null ? Ui.Darken(accent, 0.25f) : Ui.Muted, new RectangleF(rx - Ui.Pf(6), ty + Ui.Pf(28), rw + Ui.Pf(12), Ui.Pf(78)), StringAlignment.Center, StringAlignment.Near, true);
             }
             else if (compact)
             {

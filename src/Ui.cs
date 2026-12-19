@@ -119,6 +119,7 @@ namespace Fuenfi
                 case "Aufräumen": return Accents[0];
                 case "Putzen": return Accents[4];
                 case "Bewegung": return Accents[5];
+                case "Training": return Color.FromArgb(205, 70, 60);
                 case "Papierkram": return Accents[3];
                 case "Kopf sortieren": return Color.FromArgb(200, 135, 0);
                 case "Gönn dir": return Accents[6];

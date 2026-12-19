@@ -294,7 +294,8 @@ namespace Fuenfi
             tp.Controls.Add(t);
 
             Label intro = Hint("Aus diesen Ideen schlägt Fünfi vor – nie die ganze Liste, sondern eine (oder auf Klick ein paar aus verschiedenen Ecken). "
-                + "Haken raus = Idee pausiert. Schrittfolgen: Schritte mit > trennen, je Schritt „Titel: Anleitung (25 s)“ – Fünfi sagt jeden Schritt mit Anleitung an.");
+                + "Haken raus = Idee pausiert. Schrittfolgen: Schritte mit > trennen, je Schritt „Titel: Anleitung (25 s)“ – Fünfi sagt jeden Schritt mit Anleitung an. "
+                + "Regeln (etwa fürs Training): Rhythmus in Tagen, Muskelgruppe mit gemeinsamer Erholung, steigende Haltezeit für Schritte mit (H).");
             intro.Margin = new Padding(0, 0, 0, Ui.Px(6));
             t.Controls.Add(intro, 0, 0);
 
@@ -308,6 +309,7 @@ namespace Fuenfi
             lv.Columns.Add("Idee", Ui.Px(290));
             lv.Columns.Add("Erster Mini-Schritt / Schrittfolge", Ui.Px(200));
             lv.Columns.Add("Dauer", Ui.Px(60));
+            lv.Columns.Add("Regeln", Ui.Px(220));
             lv.DoubleClick += delegate { EditSelected(); };
             t.Controls.Add(lv, 0, 1);
             FillList();
@@ -386,7 +388,7 @@ namespace Fuenfi
                 int sec = it.DurationSec(cfg);
                 string dur = sec % 60 == 0 ? (sec / 60) + " Min." : sec + " Sek.";
                 string stepCol = it.Steps.Length > 1 ? it.Steps.Length + " Schritte: " + it.StepTitles(", ") : it.Step;
-                ListViewItem li = new ListViewItem(new string[] { it.Category, it.Text, stepCol, dur });
+                ListViewItem li = new ListViewItem(new string[] { it.Category, it.Text, stepCol, dur, it.RulesDescription });
                 li.Checked = it.Enabled;
                 li.ForeColor = it.Enabled ? Ui.Ink : Ui.Muted;
                 lv.Items.Add(li);
@@ -583,6 +585,9 @@ namespace Fuenfi
         readonly TextBox tbText, tbStep;
         readonly NumericUpDown nSec;
         readonly CheckBox cOwn;
+        readonly CheckBox cRhythm, cHold;
+        readonly NumericUpDown nMinD, nMaxD, nHoldStart, nHoldMax, nHoldStep;
+        readonly ComboBox cbGroup;
 
         ItemDialog(MenuItem it, bool isNew)
         {
@@ -594,7 +599,7 @@ namespace Fuenfi
             ShowInTaskbar = false;
             Font = Ui.F(9f, FontStyle.Regular);
             BackColor = Color.White;
-            ClientSize = new Size(Ui.Px(600), Ui.Px(400));
+            ClientSize = new Size(Ui.Px(640), Ui.Px(560));
 
             TableLayoutPanel t = new TableLayoutPanel();
             t.Dock = DockStyle.Fill;
@@ -638,7 +643,7 @@ namespace Fuenfi
             Label hint = new Label();
             hint.Text = "Schrittfolge: Schritte mit > trennen, je Schritt Titel: Anleitung (Sekunden), etwa: "
                 + "Nacken rechts: Kopf zur rechten Schulter neigen (25 s) > Nacken links: Kopf zur linken Schulter neigen (25 s). "
-                + "Schritte ohne Sekundenangabe teilen sich die Session-Dauer.";
+                + "Schritte ohne Sekundenangabe teilen sich die Session-Dauer. (H) statt Sekunden: Haltezeit aus der Steigerung unten.";
             hint.ForeColor = Ui.Muted;
             hint.AutoSize = true;
             hint.MaximumSize = new Size(Ui.Px(440), 0);
@@ -655,6 +660,44 @@ namespace Fuenfi
             sek.Margin = new Padding(0, Ui.Px(6), 0, 0);
             dur.Controls.Add(sek);
             AddRow(t, "Dauer", dur);
+
+            // Regeln: Rhythmus, Muskelgruppe, Haltezeit
+            cRhythm = new CheckBox();
+            cRhythm.Text = "Alle";
+            cRhythm.AutoSize = true;
+            cRhythm.Checked = it.HasRhythm;
+            nMinD = Num(1, 60, it.MinDays > 0 ? it.MinDays : 2, 1);
+            nMaxD = Num(1, 90, it.MaxDays > 0 ? it.MaxDays : 3, 1);
+            FlowLayoutPanel rh = Flow(cRhythm, nMinD, Lbl("bis"), nMaxD, Lbl("Tage  (frühestens / spätestens)"));
+            AddRow(t, "Rhythmus", rh);
+            AddHint(t, "Alle 2 bis 3 Tage heißt: nie an zwei Tagen hintereinander; ab dem zweiten Tag schlägt Fünfi es bevorzugt vor, am dritten zuerst.");
+
+            cbGroup = new ComboBox();
+            cbGroup.DropDownStyle = ComboBoxStyle.DropDown;
+            cbGroup.Items.AddRange(new object[] { "Beine", "Rumpf", "Oberkörper", "Arme", "Rücken", "Schultern" });
+            cbGroup.Text = it.Group;
+            cbGroup.Width = Ui.Px(160);
+            AddRow(t, "Muskelgruppe", Flow(cbGroup, Lbl("(optional)")));
+            AddHint(t, "Ideen derselben Gruppe teilen sich die Erholung: Wandsitz heute sperrt morgen auch andere Bein-Übungen mit Rhythmus.");
+
+            cHold = new CheckBox();
+            cHold.Text = "Haltezeit";
+            cHold.AutoSize = true;
+            cHold.Checked = it.HasHold;
+            nHoldStart = Num(3, 3600, it.HoldStart > 0 ? it.HoldStart : 20, 5);
+            nHoldMax = Num(3, 3600, it.HoldMax > 0 ? it.HoldMax : 60, 5);
+            nHoldStep = Num(1, 120, it.HoldStep > 0 ? it.HoldStep : 5, 1);
+            AddRow(t, "Steigerung", Flow(cHold, nHoldStart, Lbl("s  →  Ziel"), nHoldMax, Lbl("s,  Stufe"), nHoldStep, Lbl("s")));
+            AddHint(t, "Gilt für Schritte mit (H), etwa „Satz 1: Rücken an die Wand … (H)“. Nach jeder Einheit fragt Fünfi: leicht (+2 Stufen), passt (+1 Stufe), hart (bleibt; zweimal hart: −1).");
+
+            EventHandler sync = delegate
+            {
+                nMinD.Enabled = nMaxD.Enabled = cRhythm.Checked;
+                nHoldStart.Enabled = nHoldMax.Enabled = nHoldStep.Enabled = cHold.Checked;
+            };
+            cRhythm.CheckedChanged += sync;
+            cHold.CheckedChanged += sync;
+            sync(null, EventArgs.Empty);
 
             FlowLayoutPanel btns = new FlowLayoutPanel();
             btns.FlowDirection = FlowDirection.RightToLeft;
@@ -676,6 +719,49 @@ namespace Fuenfi
             CancelButton = cancel;
         }
 
+        static NumericUpDown Num(int min, int max, int value, int inc)
+        {
+            NumericUpDown n = new NumericUpDown();
+            n.Minimum = min;
+            n.Maximum = max;
+            n.Value = Math.Max(min, Math.Min(max, value));
+            n.Increment = inc;
+            n.Width = Ui.Px(58);
+            return n;
+        }
+
+        static Label Lbl(string text)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Margin = new Padding(0, Ui.Px(6), Ui.Px(4), 0);
+            return l;
+        }
+
+        static FlowLayoutPanel Flow(params Control[] cs)
+        {
+            FlowLayoutPanel f = new FlowLayoutPanel();
+            f.AutoSize = true;
+            f.WrapContents = false;
+            f.Margin = new Padding(0);
+            foreach (Control c in cs) f.Controls.Add(c);
+            return f;
+        }
+
+        static void AddHint(TableLayoutPanel t, string text)
+        {
+            Label hint = new Label();
+            hint.Text = text;
+            hint.ForeColor = Ui.Muted;
+            hint.AutoSize = true;
+            hint.MaximumSize = new Size(Ui.Px(470), 0);
+            hint.Margin = new Padding(0, 0, 0, Ui.Px(6));
+            t.Controls.Add(new Label(), 0, t.RowCount);
+            t.Controls.Add(hint, 1, t.RowCount);
+            t.RowCount++;
+        }
+
         static void AddRow(TableLayoutPanel t, string label, Control c)
         {
             Label l = new Label();
@@ -685,6 +771,12 @@ namespace Fuenfi
             t.Controls.Add(l, 0, t.RowCount);
             t.Controls.Add(c, 1, t.RowCount);
             t.RowCount++;
+        }
+
+        /// <summary>Für Bildschirmfotos.</summary>
+        public static Form ForPreview(MenuItem it)
+        {
+            return new ItemDialog(it, false);
         }
 
         public static bool Edit(IWin32Window owner, MenuItem it, bool isNew)
@@ -704,6 +796,22 @@ namespace Fuenfi
                     it.Text = text.Replace("|", "/");
                     it.Step = d.tbStep.Text.Replace("\r", " ").Replace("\n", " ").Trim().Replace("|", "/");
                     it.Seconds = d.cOwn.Checked ? (int)d.nSec.Value : 0;
+                    List<string> rules = new List<string>();
+                    if (d.cRhythm.Checked)
+                    {
+                        int a = (int)d.nMinD.Value, b = Math.Max(a, (int)d.nMaxD.Value);
+                        rules.Add("Abstand=" + a + (b > a ? "-" + b : ""));
+                    }
+                    string grp = d.cbGroup.Text.Trim();
+                    if (grp.Length > 0) rules.Add("Gruppe=" + grp);
+                    if (d.cHold.Checked)
+                    {
+                        int hs = (int)d.nHoldStart.Value, hm = Math.Max(hs, (int)d.nHoldMax.Value), st = (int)d.nHoldStep.Value;
+                        rules.Add("Halten=" + hs + (hm > hs ? "-" + hm + "+" + st : ""));
+                        if (it.Step.IndexOf("(H)", StringComparison.OrdinalIgnoreCase) < 0)
+                            MessageBox.Show(d, "Hinweis: Die Haltezeit wirkt nur auf Schritte mit (H) in der Schrittfolge.", "Fünfi");
+                    }
+                    it.ParseRules(string.Join("; ", rules.ToArray()));
                     return true;
                 }
                 return false;

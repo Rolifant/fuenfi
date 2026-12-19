@@ -24,7 +24,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /codepage:65001 /target:exe /out:tests.exe /r:System.dll /r:System.Core.dll src\Util.cs src\Settings.cs src\Engine.cs src\Menu.cs src\Texts.cs src\Native.cs tests\EngineTests.cs
+          & $csc /nologo /codepage:65001 /target:exe /out:tests.exe /r:System.dll /r:System.Core.dll src\Util.cs src\Settings.cs src\Engine.cs src\Menu.cs src\Training.cs src\Texts.cs src\Native.cs tests\EngineTests.cs
           if ($LASTEXITCODE -ne 0) { throw "Tests lassen sich nicht bauen" }
           .\tests.exe
           if ($LASTEXITCODE -ne 0) { throw "Tests fehlgeschlagen" }

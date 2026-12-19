@@ -42,10 +42,10 @@ Beim ersten Start trägt sich Fünfi in den Autostart ein (abschaltbar in den Ei
 
 ## Das 5-Minuten-Menü
 
-Rund 50 Ideen in sieben Kategorien, frei bearbeitbar (Einstellungen oder `Daten\menue.txt`):
+Rund 50 Ideen in acht Kategorien, frei bearbeitbar (Einstellungen oder `Daten\menue.txt`):
 
 ```
-Kategorie | Idee | erster Mini-Schritt | Sekunden (optional)
+Kategorie | Idee | erster Mini-Schritt | Sekunden (optional) | Regeln (optional)
 Putzen | Fenster im Bad putzen | Eimer holen
 Aufräumen | 5-Dinge-Runde | Müll > Geschirr > Wäsche > Dinge mit Platz > Dinge ohne Platz
 #aus: Bewegung | Kurze Gassirunde | Leine holen
@@ -58,6 +58,25 @@ Bewegung | Dehnen: Nacken, Schultern, Rücken, Hüfte | Nacken rechts: Kopf lang
 ```
 
 Dieses Dehnprogramm hat 12 Schritte mit festen Haltezeiten, jede Seite einzeln, zusammen 5 Minuten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
+
+## Training mit Rhythmus
+
+Ideen können Regeln bekommen (5. Feld in `menue.txt` oder im Dialog „Idee bearbeiten“):
+
+```
+Training | Wandsitz | Aufwärmen: … (40 s) > Satz 1: Rücken an die Wand … (H) > Pause: … (60 s) > Satz 2: … (H) > … |  | Abstand=2-3; Gruppe=Beine; Halten=20-60+5
+```
+
+- **Abstand=2-3:** frühestens nach 2, spätestens nach 3 Tagen wieder. Am Folgetag schlägt Fünfi die Idee nicht vor (Erholung); ab Tag 2 bevorzugt, am letzten Tag zuerst, tagsüber höchstens alle 2 Stunden.
+- **Gruppe=Beine:** Ideen derselben Muskelgruppe teilen sich die Erholung. Wandsitz heute sperrt morgen auch andere Bein-Übungen mit Rhythmus, Plank (Gruppe Rumpf) bleibt frei.
+- **Halten=20-60+5:** Schritte mit `(H)` dauern so lange wie die aktuelle Haltezeit: Start 20 s, Ziel 60 s, Stufe 5 s. Nach der Einheit fragt Fünfi „Leicht / Passt / Hart“: leicht +2 Stufen, passt +1, hart bleibt, zweimal hintereinander hart oder abgebrochen −1.
+- Während eines Satzes sagt Fünfi „Halbzeit“ (ab 40 s) und „Noch zehn Sekunden“, die letzten drei Sekunden ticken.
+- Im Infobereich unter **Training**: Stand je Übung („heute dran“, „Erholung, wieder ab morgen“), direkt starten, „heute/gestern ohne Fünfi erledigt“, Eintrag löschen, Haltezeit fürs nächste Mal festlegen.
+- Abgebrochen nach mindestens einem Satz zählt als Trainingstag. Das Tagebuch liegt in `Daten\training.csv`.
+
+Standard sind **Wandsitz** (3 Sätze, Start 20 s) und **Unterarmstütz/Plank** (3 Sätze, Start 15 s, Knie dürfen am Boden bleiben), je alle 2–3 Tage. Der Abstand folgt der üblichen Empfehlung, dieselbe Muskelgruppe nach etwa 48 Stunden wieder zu belasten.
+
+![Training: Karte, Halte-Satz, Bewertung](docs/training.png)
 
 ## Ideen dahinter
 
@@ -83,7 +102,7 @@ Alles bleibt auf dem PC: keine Netzwerkzugriffe, keine Telemetrie. Fünfi liest 
 | `src/` | Quellcode (C# 5, Windows Forms, keine externen Bibliotheken) |
 | `tests/` | Logiktests der Anstupser-Engine (laufen bei jedem Push in GitHub Actions) |
 | `build.cmd` | baut `Fuenfi.exe` mit dem in Windows enthaltenen Compiler |
-| `Daten/` | entsteht beim Start neben der exe: `einstellungen.ini`, `menue.txt`, `verlauf.csv`, `zustand.ini`, `protokoll.txt` |
+| `Daten/` | entsteht beim Start neben der exe: `einstellungen.ini`, `menue.txt`, `verlauf.csv`, `training.csv`, `zustand.ini`, `protokoll.txt` |
 
 `Fuenfi.exe --diagnose` schreibt `Daten\diagnose.txt` (was Fünfi auf dem PC erkennt), `Fuenfi.exe --shot <Ordner>` rendert Vorschaubilder.
 

@@ -293,6 +293,111 @@ namespace Fuenfi
                 Check(!tm.Items[2].Enabled && tm.Items[2].Steps.Length == 4, "abgeschaltete Idee bleibt abgeschaltet");
             }
 
+            Console.WriteLine("Training: Regeln, Rhythmus, Gruppen, Steigerung");
+            {
+                Settings st = new Settings();
+                List<MenuItem> defs = TaskMenu.Defaults();
+                MenuItem wand = defs.Find(delegate(MenuItem x) { return x.Text == "Wandsitz"; });
+                MenuItem plank = defs.Find(delegate(MenuItem x) { return x.Text.StartsWith("Unterarmstütz"); });
+                Check(wand != null && plank != null, "Standard: Wandsitz und Plank vorhanden");
+                Check(wand.MinDays == 2 && wand.MaxDays == 3 && wand.Group == "Beine" && wand.HoldStart == 20 && wand.HoldMax == 60 && wand.HoldStep == 5, "Regeln Wandsitz gelesen");
+                Check(plank.Group == "Rumpf" && plank.HoldStart == 15, "Regeln Plank gelesen");
+                MenuItem back = MenuItem.Parse(wand.ToLine());
+                Check(back.RulesText == "Abstand=2-3; Gruppe=Beine; Halten=20-60+5" && back.Step == wand.Step && back.Seconds == 0, "Zeile mit Regeln: hin und zurück (" + back.RulesText + ")");
+                Check(MenuItem.Parse("Bewegung | Alt | A > B | 120").RulesText == "" && MenuItem.Parse("Bewegung | Alt | A > B | 120").Seconds == 120, "alte Zeilen ohne Regeln bleiben gültig");
+                Check(wand.HoldSteps == 3, "Wandsitz: 3 Halte-Sätze");
+                List<StepInfo> wp = wand.StepPlan(st);
+                Check(wp.Count == 7 && wp[1].IsHold && wp[1].Seconds == 20 && wp[1].Title == "Satz 1" && wand.DurationSec(st) == 250, "Wandsitz bei 20 s: 250 s gesamt (" + wand.DurationSec(st) + ")");
+                Check(wp[1].SpokenFull.EndsWith("20 Sekunden halten."), "Ansage mit Haltezeit");
+                wand.CurrentHold = 35;
+                Check(wand.StepPlan(st)[3].Seconds == 35 && wand.DurationSec(st) == 295, "Haltezeit 35 s wirkt auf alle Sätze");
+                wand.CurrentHold = 0;
+                Check(!wand.IsMicro && !plank.IsMicro, "Training ist keine Mikrobewegung");
+
+                // Steigerung
+                Check(TrainingLog.Progress(wand, 20, "passt", false) == 25, "passt: +5");
+                Check(TrainingLog.Progress(wand, 20, "leicht", false) == 30, "leicht: +10");
+                Check(TrainingLog.Progress(wand, 20, "unbewertet", false) == 25, "unbewertet zählt wie passt");
+                Check(TrainingLog.Progress(wand, 30, "hart", false) == 30, "hart: bleibt");
+                Check(TrainingLog.Progress(wand, 30, "hart", true) == 25, "zweimal hart: −5");
+                Check(TrainingLog.Progress(wand, 20, "abgebrochen", true) == 20, "nie unter den Startwert");
+                Check(TrainingLog.Progress(wand, 58, "leicht", false) == 60, "nie über das Ziel");
+
+                // Tagebuch und Rhythmus
+                string tf = Path.Combine(Path.GetTempPath(), "fuenfi-training-test.csv");
+                if (File.Exists(tf)) File.Delete(tf);
+                TrainingLog tl = TrainingLog.Load(tf);
+                MenuItem knie = new MenuItem("Training", "Kniebeugen-Test", "A > B", 0);
+                knie.ParseRules("Abstand=2-3; Gruppe=beine");
+                List<MenuItem> items = new List<MenuItem>();
+                items.Add(wand);
+                items.Add(plank);
+                items.Add(knie);
+                DateTime mon = new DateTime(2026, 12, 21, 10, 0, 0);
+                Dictionary<string, TrainingStatus> s0 = tl.Compute(items, mon);
+                Check(s0[wand.Key].Due && s0[wand.Key].Never && s0[wand.Key].Note == "bereit" && wand.CurrentHold == 20, "noch nie: bereit, 20 s");
+                TrainingEntry e1 = tl.Record(wand, 20, 3, 3, "passt", mon);
+                Check(e1.NextHold == 25, "nach „passt“: nächstes Mal 25 s");
+                Dictionary<string, TrainingStatus> s1 = tl.Compute(items, mon.AddHours(2));
+                Check(s1[wand.Key].DoneToday && s1[wand.Key].Blocked && wand.CurrentHold == 25, "Montag: erledigt, gesperrt, 25 s");
+                Check(s1[wand.Key].Note == "heute erledigt, wieder ab übermorgen", "Hinweis: " + s1[wand.Key].Note);
+                Check(TrainingLog.Day(mon.AddDays(4), mon) == "Fr 25.12." && TrainingLog.Day(mon.AddDays(-1), mon) == "gestern", "Tagesnamen");
+                Dictionary<string, TrainingStatus> s2 = tl.Compute(items, mon.AddDays(1));
+                Check(s2[wand.Key].Blocked && s2[wand.Key].Note == "Erholung, wieder ab morgen", "Dienstag: Erholung (" + s2[wand.Key].Note + ")");
+                Check(s2[knie.Key].Blocked && s2[knie.Key].LastBy == "Wandsitz" && s2[knie.Key].Note == "Erholung nach Wandsitz, wieder ab morgen", "Gruppe Beine: Kniebeugen auch gesperrt (" + s2[knie.Key].Note + ")");
+                Check(s2[plank.Key].Due && !s2[plank.Key].Blocked, "Rumpf unberührt");
+                Dictionary<string, TrainingStatus> s3 = tl.Compute(items, mon.AddDays(2));
+                Check(s3[wand.Key].Due && !s3[wand.Key].LastChance && s3[wand.Key].Note == "dran, spätestens morgen", "Mittwoch: dran (" + s3[wand.Key].Note + ")");
+                Dictionary<string, TrainingStatus> s4 = tl.Compute(items, mon.AddDays(3));
+                Check(s4[wand.Key].LastChance && s4[wand.Key].Note == "heute dran", "Donnerstag: letzter Tag");
+                Dictionary<string, TrainingStatus> s5 = tl.Compute(items, mon.AddDays(5));
+                Check(s5[wand.Key].Overdue && s5[wand.Key].Note == "heute dran", "Samstag: wieder dran, ohne Vorwurf");
+
+                // Auswahl: gesperrt nie, fällig mit Vorrang
+                TaskMenu tm = new TaskMenu();
+                tm.Items = new List<MenuItem>(TaskMenu.Defaults());
+                tm.Items.Add(knie);
+                Random rr = new Random(5);
+                tm.TrainingState = tl.Compute(tm.Items, mon.AddDays(1));
+                bool picked = false;
+                for (int i = 0; i < 600; i++)
+                {
+                    MenuItem x = tm.Pick(rr, Reason.Manual, null, null, false, mon.AddDays(1), 0);
+                    if (x.Text == "Wandsitz" || x.Text == "Kniebeugen-Test") picked = true;
+                }
+                Check(!picked, "in der Erholung nie vorgeschlagen");
+                History hh = new History();
+                MenuItem due1 = tm.DueTraining(rr, hh, mon.AddDays(1));
+                Check(due1 != null && due1.Text.StartsWith("Unterarmstütz"), "Dienstag: Plank hat Vorrang");
+                tm.TrainingState = tl.Compute(tm.Items, mon.AddDays(3));
+                MenuItem due2 = tm.DueTraining(rr, hh, mon.AddDays(3));
+                Check(due2 != null && due2.Text == "Wandsitz", "Donnerstag: Wandsitz (letzter Tag) vor Plank (" + (due2 == null ? "-" : due2.Text) + ")");
+                hh.LastOffered[due2.Key] = mon.AddDays(3).AddHours(-1);
+                MenuItem due3 = tm.DueTraining(rr, hh, mon.AddDays(3));
+                Check(due3 == null || due3.Text != "Wandsitz", "vor 1 h angeboten: kein erneuter Vorrang");
+                Check(tm.DueTraining(rr, new History(), mon.AddDays(3).Date.AddHours(22)) == null, "abends kein Trainings-Vorrang");
+
+                // Von Hand
+                tl.SetHold(wand, 40, mon.AddDays(3));
+                tl.Compute(items, mon.AddDays(3));
+                Check(wand.CurrentHold == 40 && tl.LastDay(wand) == mon.Date, "Haltezeit von Hand: 40 s, zählt nicht als Trainingstag");
+                tl.Record(plank, tl.CurrentHold(plank), 0, 3, "ohne Fünfi", mon.AddDays(2));
+                TrainingLog tl2 = TrainingLog.Load(tf);
+                Check(tl2.Entries.Count == 3 && tl2.CurrentHold(wand) == 40 && tl2.LastDay(plank) == mon.AddDays(2).Date, "Tagebuch aus Datei");
+                Check(tl2.CurrentHold(plank) == 15, "ohne Fünfi: Haltezeit bleibt");
+                Check(tl2.RemoveDay(plank, mon.AddDays(2)) == 1 && TrainingLog.Load(tf).LastDay(plank) == DateTime.MinValue, "Eintrag zurücknehmen");
+                File.Delete(tf);
+
+                // Menü-Update 2 → 3
+                TaskMenu up = new TaskMenu();
+                up.Items.Add(new MenuItem("Aufräumen", "Eins", "x", 0));
+                up.Items.Add(new MenuItem("Bewegung", "Zwei", "y", 0));
+                up.Items.Add(new MenuItem("Papierkram", "Drei", "z", 0));
+                int added = up.AddNewDefaults(2);
+                Check(added == 2 && up.Items[2].Text == "Wandsitz" && up.Items[3].Text.StartsWith("Unterarmstütz") && up.Items[4].Text == "Drei", "Update: Trainings nach Bewegung eingefügt");
+                Check(up.AddNewDefaults(2) == 0 && up.AddNewDefaults(3) == 0, "Update: keine Doppelten");
+            }
+
             Console.WriteLine(fails == 0 ? "\nALLE TESTS OK" : "\n" + fails + " FEHLER");
             return fails == 0 ? 0 : 1;
         }
