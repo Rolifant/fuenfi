@@ -19,6 +19,47 @@ namespace Fuenfi
 
         NumericUpDown nInterval, nJitter, nGrace, nMax, nGap, nBreak, nSession, nMicro, nMeeting, nDistract, nRestless;
         CheckBox cQuiet, cSound, cSpeech, cHotkeys, cAutostart, cMeeting, cDistract, cRestless, cFull, cMic;
+        ComboBox cbVoice;
+        NumericUpDown nRate;
+        Button bListen, bGetVoice;
+        Label lVoiceHint;
+
+        void FillVoices(string selectId)
+        {
+            cbVoice.Items.Clear();
+            List<VoiceInfo> all = Voice.List();
+            VoiceInfo act = Voice.Active;
+            foreach (VoiceInfo v in all) cbVoice.Items.Add(v);
+            int idx = -1;
+            for (int i = 0; i < all.Count; i++)
+                if ((selectId.Length > 0 && all[i].Id == selectId) || (idx < 0 && act != null && all[i].Id == act.Id)) idx = i;
+            if (idx < 0 && all.Count > 0) idx = 0;
+            if (idx >= 0) cbVoice.SelectedIndex = idx;
+            cbVoice.Enabled = bListen.Enabled = all.Count > 0;
+        }
+
+        void DownloadVoice()
+        {
+            bGetVoice.Enabled = false;
+            VoiceDownload.Start(
+                delegate(string msg) { BeginInvoke((MethodInvoker)delegate { bGetVoice.Text = msg; }); },
+                delegate(bool ok, string msg)
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        bGetVoice.Text = msg;
+                        bGetVoice.Enabled = !ok;
+                        if (ok)
+                        {
+                            FillVoices("");
+                            for (int i = 0; i < cbVoice.Items.Count; i++)
+                                if (((VoiceInfo)cbVoice.Items[i]).Neural) { cbVoice.SelectedIndex = i; break; }
+                            bGetVoice.Visible = false;
+                            Voice.Preview(cbVoice.SelectedItem as VoiceInfo, (int)nRate.Value, "Hallo, ich bin Fünfi. So klinge ich jetzt.");
+                        }
+                    });
+                });
+        }
         DateTimePicker tFrom, tTo;
         TextBox tbWords, tbExcl, tbMicIgnore;
         ListView lv;
@@ -217,10 +258,31 @@ namespace Fuenfi
             f.Controls.Add(Row(L("Zappel-Pause:"), nMicro, L("Sekunden")));
             cSound = C("Gong am Ende (sanft, auch aus der Küche hörbar)", cfg.SoundOn);
             f.Controls.Add(cSound);
-            cSpeech = C("Sprachansagen mit deutscher Windows-Stimme (Start, Teilschritte, Ende)", cfg.SpeechOn);
+            cSpeech = C("Sprachansagen (Start, Teilschritte, Ende)", cfg.SpeechOn);
             f.Controls.Add(cSpeech);
-            if (Native.IsWindows && !Voice.Available)
-                f.Controls.Add(Hint("Hinweis: Auf diesem PC wurde keine deutsche Stimme gefunden. Nachrüsten unter Windows-Einstellungen > Zeit und Sprache > Sprache > Deutsch > Sprachausgabe."));
+            cbVoice = new ComboBox();
+            cbVoice.DropDownStyle = ComboBoxStyle.DropDownList;
+            cbVoice.Width = Ui.Px(300);
+            nRate = N(cfg.SpeechRate, -2, 2);
+            bListen = new Button();
+            bListen.Text = "Probehören";
+            bListen.AutoSize = true;
+            bListen.Click += delegate
+            {
+                VoiceInfo v = cbVoice.SelectedItem as VoiceInfo;
+                Voice.Preview(v, (int)nRate.Value, "Hallo, ich bin Fünfi. Lust auf fünf Minuten? Erster Schritt: einmal tief durchatmen.");
+            };
+            f.Controls.Add(Row(L("Stimme"), cbVoice, L("Tempo"), nRate, bListen));
+            FillVoices(cfg.VoiceId);
+            bGetVoice = new Button();
+            bGetVoice.AutoSize = true;
+            bGetVoice.Text = "Natürliche Stimme laden (Thorsten, etwa 85 MB)";
+            bGetVoice.Click += delegate { DownloadVoice(); };
+            lVoiceHint = Hint("Neuronale Stimmen (Piper) laufen lokal auf dem PC. Einmaliger Download von GitHub und Hugging Face in den Ordner „Stimmen“ neben Fuenfi.exe; "
+                + "weitere deutsche Piper-Stimmen (.onnx und .onnx.json) dort ablegen. Tempo: −2 langsamer bis +2 schneller.");
+            f.Controls.Add(Row(bGetVoice));
+            f.Controls.Add(lVoiceHint);
+            bGetVoice.Visible = Native.IsWindows && !Voice.PiperInstalled;
 
             f.Controls.Add(Head("Allgemein"));
             cHotkeys = C("Tastenkürzel: Strg+Alt+5 = 5 Minuten jetzt, Strg+Alt+F = Fels in der Brandung", cfg.HotkeysOn);
@@ -471,6 +533,9 @@ namespace Fuenfi
             cfg.MicroSec = (int)nMicro.Value;
             cfg.SoundOn = cSound.Checked;
             cfg.SpeechOn = cSpeech.Checked;
+            VoiceInfo sel = cbVoice.SelectedItem as VoiceInfo;
+            cfg.VoiceId = sel != null ? sel.Id : "";
+            cfg.SpeechRate = (int)nRate.Value;
             cfg.HotkeysOn = cHotkeys.Checked;
             cfg.MeetingOn = cMeeting.Checked;
             cfg.MeetingMinMin = (int)nMeeting.Value;

@@ -159,6 +159,9 @@ namespace Fuenfi
             ctx = new WinContext();
             Sound.Enabled = cfg.SoundOn;
             Voice.Enabled = cfg.SpeechOn;
+            Voice.Configure(cfg.VoiceId, cfg.SpeechRate);
+            // häufige kurze Ansagen vorab erzeugen (nur bei neuronaler Stimme, im Hintergrund)
+            Voice.Prefetch(new string[] { "Noch zehn Sekunden.", "Halbzeit.", "Gleich geht's weiter.", "Geschafft. Du darfst jetzt aufhören.", "Geschafft. Wie war's?" });
 
             cms = BuildMenu();
             tray = new NotifyIcon();
@@ -757,9 +760,14 @@ namespace Fuenfi
                            : "etwa " + (int)Math.Round(sec / 60.0) + " Minuten";
                 List<StepInfo> plan = it.StepPlan(cfg);
                 int sets = it.HasHold ? it.HoldSteps : 0;
-                string what = sets > 0 ? " " + sets + (sets == 1 ? " Satz à " : " Sätze à ") + it.Hold + " Sekunden." : "";
+                string what = sets > 0 ? " " + sets + (sets == 1 ? " Satz mit " : " Sätze mit je ") + it.Hold + " Sekunden." : "";
                 string first = plan.Count > 1 ? " " + plan.Count + " Schritte. Erster Schritt: " + TextUtil.Speakable(plan[0].SpokenFull) : "";
                 Voice.Say("Los geht's. " + TextUtil.Speakable(it.Text) + ". " + dur + "." + what + first);
+                // die übrigen Ansagen schon vorbereiten, damit sie ohne Verzögerung kommen
+                List<string> later = new List<string>();
+                for (int i = 1; i < plan.Count; i++) later.Add(TextUtil.Speakable(plan[i].SpokenFull));
+                later.AddRange(new string[] { "Noch zehn Sekunden.", "Halbzeit.", "Gleich geht's weiter.", "Geschafft. Du darfst jetzt aufhören.", "Geschafft. Wie war's?" });
+                Voice.Prefetch(later);
             }
         }
 
@@ -791,6 +799,7 @@ namespace Fuenfi
             {
                 Sound.Enabled = cfg.SoundOn;
                 Voice.Enabled = cfg.SpeechOn;
+                Voice.Configure(cfg.VoiceId, cfg.SpeechRate);
                 hk.Register(cfg.HotkeysOn);
                 RefreshTraining();
                 engine.NewTarget(1.0);
@@ -808,6 +817,7 @@ namespace Fuenfi
             {
                 SaveState();
                 tick.Stop();
+                Voice.Shutdown();
                 hk.Dispose();
                 tray.Visible = false;
                 tray.Dispose();

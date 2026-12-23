@@ -234,7 +234,8 @@ namespace Fuenfi
                 System.Threading.Thread.Sleep(700);
             }
             b.AppendLine("Benachrichtigungsstatus: " + Native.NotificationState());
-            b.AppendLine("Deutsche Stimme: " + (Voice.Available ? "ja" : "nein"));
+            b.AppendLine("Stimme: " + (Voice.Available ? Voice.Active.Name : "keine") + (Voice.PiperInstalled ? " (Piper vorhanden)" : ""));
+            foreach (VoiceInfo v in Voice.List()) b.AppendLine("  verfügbar: " + v.Name + "  [" + v.Id + "]");
             b.AppendLine("Autostart: " + (Autostart.IsOn() ? "an" : "aus"));
             string p = Paths.Data("diagnose.txt");
             File.WriteAllText(p, b.ToString(), new UTF8Encoding(true));

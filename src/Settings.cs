@@ -23,6 +23,8 @@ namespace Fuenfi
         public int MicroSec = 30;
         public bool SoundOn = true;
         public bool SpeechOn = true;
+        public string VoiceId = "";         // leer = automatisch (neuronale Stimme, sonst Windows-Stimme)
+        public int SpeechRate;              // −2 … +2
         public bool HotkeysOn = true;
 
         // Situationen
@@ -67,6 +69,8 @@ namespace Fuenfi
             s.MicroSec = i.GetInt("ZappelSekunden", s.MicroSec, 10, 120);
             s.SoundOn = i.GetBool("Gong", s.SoundOn);
             s.SpeechOn = i.GetBool("Sprachansagen", s.SpeechOn);
+            s.VoiceId = i.Get("Stimme", s.VoiceId).Trim();
+            s.SpeechRate = i.GetInt("Sprechtempo", s.SpeechRate, -2, 2);
             s.HotkeysOn = i.GetBool("Tastenkuerzel", s.HotkeysOn);
             s.MeetingOn = i.GetBool("NachMeeting", s.MeetingOn);
             s.MeetingMinMin = i.GetInt("MeetingAbMinuten", s.MeetingMinMin, 2, 120);
@@ -100,6 +104,8 @@ namespace Fuenfi
             b.AppendLine("ZappelSekunden=" + MicroSec);
             b.AppendLine("Gong=" + B(SoundOn));
             b.AppendLine("Sprachansagen=" + B(SpeechOn));
+            b.AppendLine("Stimme=" + VoiceId);
+            b.AppendLine("Sprechtempo=" + SpeechRate);
             b.AppendLine("Tastenkuerzel=" + B(HotkeysOn));
             b.AppendLine("NachMeeting=" + B(MeetingOn));
             b.AppendLine("MeetingAbMinuten=" + MeetingMinMin);

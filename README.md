@@ -36,7 +36,7 @@ Beim ersten Start trägt sich Fünfi in den Autostart ein (abschaltbar in den Ei
 - Die Karte erscheint unten rechts, ohne den Fokus zu nehmen. Text, Farbe und Gesichtsausdruck wechseln jedes Mal.
 - **Los** startet die Session, **Würfeln** zieht eine andere Idee, ein Klick auf den Vorschlag zeigt fünf Alternativen aus verschiedenen Kategorien (nie die ganze Liste). **Später:** in 15 Min., in einer Stunde oder heute nicht mehr.
 - Ignoriert? Nach 90 s wackelt Fünfi einmal, nach 4 Min. verschwindet die Karte ohne Vorwurf.
-- Die Session zeigt einen Ring-Countdown und endet mit einem sanften Gong. Mit deutscher Windows-Stimme werden Start, Teilschritte und Ende angesagt.
+- Die Session zeigt einen Ring-Countdown und endet mit einem sanften Gong. Start, Teilschritte und Ende werden angesagt, auf Wunsch mit natürlicher Stimme (siehe unten).
 - **Lesezeichen:** vor dem Aufstehen notieren, wo man am PC war; Fünfi zeigt es bei der Rückkehr.
 - Am Ende: zurück an den PC, +5 Minuten oder ohne Uhr weiter.
 
@@ -58,6 +58,15 @@ Bewegung | Dehnen: Nacken, Schultern, Rücken, Hüfte | Nacken rechts: Kopf lang
 ```
 
 Dieses Dehnprogramm hat 12 Schritte mit festen Haltezeiten, jede Seite einzeln, zusammen 5 Minuten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
+
+## Stimme
+
+Fünfi spricht mit einer neuronalen Stimme von [Piper](https://github.com/rhasspy/piper), die lokal auf dem PC läuft, oder mit einer Windows-Stimme.
+
+- Einstellungen → Erinnerungen → **Natürliche Stimme laden**: holt Piper (GitHub, 22 MB) und die Stimme Thorsten (Hugging Face, 63 MB, CC0) in den Ordner `Stimmen` neben `Fuenfi.exe`. Das ist der einzige Netzzugriff der App und passiert nur auf Klick.
+- Weitere deutsche Piper-Stimmen als `.onnx` mit `.onnx.json` in `Stimmen` legen, etwa `de_DE-thorsten-high` (beste Qualität, langsamer), `de_DE-thorsten_emotional-medium` (gut gelaunt, flüsternd …), `de_DE-kerstin-low`, `de_DE-ramona-low`. Auswahl, Tempo und **Probehören** in den Einstellungen.
+- Erzeugte Sätze landen in `Daten\stimme-cache` (höchstens 600 Dateien); die Ansagen einer Session werden beim Start vorbereitet.
+- Piper braucht die Microsoft Visual C++ Laufzeit (x64), die auf den meisten PCs vorhanden ist. Fehlt sie oder scheitert Piper, spricht Fünfi mit der Windows-Stimme weiter.
 
 ## Training mit Rhythmus
 
@@ -93,7 +102,7 @@ Fünfi ist kein Medizinprodukt und ersetzt weder Diagnose noch Behandlung.
 
 ## Datenschutz
 
-Alles bleibt auf dem PC: keine Netzwerkzugriffe, keine Telemetrie. Fünfi liest die Leerlaufzeit, den Titel des Vordergrundfensters (nur für die Ablenkungs-Stichwörter, nicht gespeichert) und aus dem Windows-Datenschutzprotokoll, welche App gerade das Mikrofon nutzt (keine Audiodaten).
+Alles bleibt auf dem PC: keine Telemetrie, Netzzugriff nur beim ausdrücklichen Laden einer Stimme. Fünfi liest die Leerlaufzeit, den Titel des Vordergrundfensters (nur für die Ablenkungs-Stichwörter, nicht gespeichert) und aus dem Windows-Datenschutzprotokoll, welche App gerade das Mikrofon nutzt (keine Audiodaten).
 
 ## Dateien
 
@@ -102,7 +111,7 @@ Alles bleibt auf dem PC: keine Netzwerkzugriffe, keine Telemetrie. Fünfi liest 
 | `src/` | Quellcode (C# 5, Windows Forms, keine externen Bibliotheken) |
 | `tests/` | Logiktests der Anstupser-Engine (laufen bei jedem Push in GitHub Actions) |
 | `build.cmd` | baut `Fuenfi.exe` mit dem in Windows enthaltenen Compiler |
-| `Daten/` | entsteht beim Start neben der exe: `einstellungen.ini`, `menue.txt`, `verlauf.csv`, `training.csv`, `zustand.ini`, `protokoll.txt` |
+| `Daten/` | entsteht beim Start neben der exe: `einstellungen.ini`, `menue.txt`, `verlauf.csv`, `training.csv`, `zustand.ini`, `protokoll.txt`, `stimme-cache` |
 
 `Fuenfi.exe --diagnose` schreibt `Daten\diagnose.txt` (was Fünfi auf dem PC erkennt), `Fuenfi.exe --shot <Ordner>` rendert Vorschaubilder.
 

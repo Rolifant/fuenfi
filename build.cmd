@@ -15,7 +15,7 @@ tasklist /FI "IMAGENAME eq Fuenfi.exe" 2>nul | find /I "Fuenfi.exe" >nul && (
   pause
   exit /b 1
 )
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:Fuenfi.exe /win32icon:src\app.ico /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll src\*.cs
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:Fuenfi.exe /win32icon:src\app.ico /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll src\*.cs
 if errorlevel 1 (
   echo Build fehlgeschlagen.
   pause
