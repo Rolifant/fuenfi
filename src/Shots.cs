@@ -24,6 +24,8 @@ namespace Fuenfi
             WriteIco(Path.Combine(dir, "app.ico"));
 
             Settings cfg = new Settings();
+            Voice.Enabled = false;   // Vorschaubilder: stumm (auf Build-Servern gibt es keine Tonausgabe)
+            Sound.Enabled = false;
             TaskMenu menu = new TaskMenu();
             menu.Items = TaskMenu.Defaults();
             Random r = new Random(7);
