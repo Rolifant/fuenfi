@@ -307,10 +307,10 @@ namespace Fuenfi
                 Check(MenuItem.Parse("Bewegung | Alt | A > B | 120").RulesText == "" && MenuItem.Parse("Bewegung | Alt | A > B | 120").Seconds == 120, "alte Zeilen ohne Regeln bleiben gültig");
                 Check(wand.HoldSteps == 3, "Wandsitz: 3 Halte-Sätze");
                 List<StepInfo> wp = wand.StepPlan(st);
-                Check(wp.Count == 7 && wp[1].IsHold && wp[1].Seconds == 20 && wp[1].Title == "Satz 1" && wand.DurationSec(st) == 250, "Wandsitz bei 20 s: 250 s gesamt (" + wand.DurationSec(st) + ")");
+                Check(wp.Count == 7 && wp[1].IsHold && wp[1].Seconds == 20 && wp[1].Title == "Satz 1" && wand.DurationSec(st) == 258, "Wandsitz bei 20 s: 258 s gesamt (" + wand.DurationSec(st) + ")");
                 Check(wp[1].SpokenFull.EndsWith("20 Sekunden halten."), "Ansage mit Haltezeit");
                 wand.CurrentHold = 35;
-                Check(wand.StepPlan(st)[3].Seconds == 35 && wand.DurationSec(st) == 295, "Haltezeit 35 s wirkt auf alle Sätze");
+                Check(wand.StepPlan(st)[3].Seconds == 35 && wand.DurationSec(st) == 303, "Haltezeit 35 s wirkt auf alle Sätze");
                 wand.CurrentHold = 0;
                 Check(!wand.IsMicro && !plank.IsMicro, "Training ist keine Mikrobewegung");
 
@@ -396,6 +396,56 @@ namespace Fuenfi
                 int added = up.AddNewDefaults(2);
                 Check(added == 2 && up.Items[2].Text == "Wandsitz" && up.Items[3].Text.StartsWith("Unterarmstütz") && up.Items[4].Text == "Drei", "Update: Trainings nach Bewegung eingefügt");
                 Check(up.AddNewDefaults(2) == 0 && up.AddNewDefaults(3) == 0, "Update: keine Doppelten");
+            }
+
+            Console.WriteLine("Takt: Ansagen im Rhythmus");
+            {
+                Settings st = new Settings();
+                Beat b = Beat.Parse("10×: runter 2, # 2");
+                Check(b != null && b.Reps == 10 && b.Phases.Count == 2 && Math.Abs(b.Cycle - 4) < 1e-9 && Math.Abs(b.Length - 40) < 1e-9, "Takt gelesen: 10 × (runter 2, # 2)");
+                Check(b.Phases[1].Word(7) == "7" && b.Phases[0].Word(7) == "runter", "# wird zur Zahl");
+                Beat b2 = Beat.Parse("einatmen 4; ausatmen 6");
+                Check(b2 != null && b2.Reps == 0 && Math.Abs(b2.Cycle - 10) < 1e-9, "ohne Wiederholungszahl: läuft bis Schrittende");
+                Beat b3 = Beat.Parse("3x hoch 1, halten 3, fallen lassen 2");
+                Check(b3 != null && b3.Reps == 3 && b3.Phases[2].Text == "fallen lassen" && Math.Abs(b3.Cycle - 6) < 1e-9, "3x ohne Doppelpunkt, Phase mit zwei Wörtern");
+                Check(Beat.Parse("15×: # 1, runter 1.2") != null && Math.Abs(Beat.Parse("15×: # 1, runter 1.2").Cycle - 2.2) < 1e-9, "Dezimalpunkt");
+                Check(Beat.Parse("runter, hoch") == null && Beat.Parse("") == null && Beat.Parse("a 0.1") == null, "ungültige Takte werden ignoriert");
+                Check(b.Words().Count == 11 && b.Words().Contains("10") && b.Words().Contains("runter"), "Ansagen für den Zwischenspeicher: runter + 1…10");
+                StepInfo si = MenuItem.ParseStep("Kniebeugen 1: 10-mal, Po nach hinten {10×: runter 2, # 2} (45 s)");
+                Check(si.Title == "Kniebeugen 1" && si.Text == "10-mal, Po nach hinten" && si.Seconds == 45 && si.Explicit && si.Beat != null && si.Beat.Reps == 10, "Schritt: Takt entfernt, Dauer erkannt (" + si.Text + ")");
+                Check(si.Spoken.IndexOf('{') < 0 && si.SpokenFull.IndexOf("runter 2") < 0, "Takt wird nicht vorgelesen");
+
+                List<MenuItem> defs = TaskMenu.Defaults();
+                MenuItem knie = defs.Find(delegate(MenuItem x) { return x.Text.StartsWith("Kniebeugen und Wadenheben"); });
+                List<StepInfo> kp = knie.StepPlan(st);
+                double lead0 = TextUtil.SpeechSeconds("Los geht's. " + knie.Text + ". Etwa 5 Minuten. 9 Schritte. Erster Schritt: " + kp[0].Spoken);
+                Check(kp[0].Beat != null && kp[0].Seconds >= lead0 + 40, "Kniebeugen 1: Zeit für Ansage + 10 Wiederholungen (" + kp[0].Seconds + " s)");
+                bool fits = true;
+                for (int i = 1; i < kp.Count; i++)
+                    if (kp[i].Beat != null && kp[i].Beat.Reps > 0 && kp[i].Seconds < TextUtil.SpeechSeconds(kp[i].SpokenFull) + kp[i].Beat.Length) fits = false;
+                Check(fits, "alle Takt-Schritte passen in ihre Dauer");
+                int kd = knie.DurationSec(st);
+                Check(kd >= 300 && kd <= 420, "Kniebeugen/Wadenheben insgesamt " + kd + " s");
+                MenuItem zehen = defs.Find(delegate(MenuItem x) { return x.Text.StartsWith("Zehen in den Schuhen"); });
+                Check(zehen.IsMicro && zehen.SingleBeat != null && zehen.SingleBeat.Reps == 10 && zehen.StepDisplay == "10-mal, ganz unauffällig", "Zappeln: Takt für den einzigen Schritt, Anzeige ohne Klammern");
+                Check(zehen.DurationSec(st) >= 30 && zehen.DurationSec(st) <= 35, "Zappeln bleibt bei etwa 30 s (" + zehen.DurationSec(st) + ")");
+                MenuItem wand = defs.Find(delegate(MenuItem x) { return x.Text == "Wandsitz"; });
+                Check(wand.StepPlan(st)[0].Beat != null && wand.StepDisplay.IndexOf("(H)") < 0 && wand.StepDisplay.IndexOf('{') < 0, "Wandsitz: Aufwärmen im Takt, Anzeige ohne (H) und {…}");
+                Check(knie.BeatWords().Contains("runter") && knie.BeatWords().Contains("15") && knie.BeatWords().Contains("halten"), "Ansagen einer Idee gesammelt");
+
+                // Update 3 → 4: unveränderte Standard-Schritte bekommen den Takt, eigene bleiben
+                TaskMenu up = new TaskMenu();
+                up.Items.Add(new MenuItem("Bewegung", "Kniebeugen und Wadenheben im Wechsel", "Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen (45 s) > Wadenheben 1: 15-mal auf die Zehenspitzen und langsam ab (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 2: 10-mal, ruhig und gleichmäßig (45 s) > Wadenheben 2: 15-mal, oben kurz halten (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 3: 10-mal, so tief wie es angenehm ist (45 s) > Wadenheben 3: 15-mal (35 s) > Ausklang: ein paar Schritte gehen, durchatmen (20 s)", 0));
+                up.Items.Add(new MenuItem("Zappeln", "Bauch anspannen und lösen", "5-mal", 0));
+                up.Items.Add(new MenuItem("Zappeln", "Fäuste ballen und öffnen", "Meine eigene Variante", 0));
+                MenuItem wv = new MenuItem("Training", "Wandsitz", "Aufwärmen: 10 lockere Kniebeugen, Beine ausschütteln (40 s) > Satz 1: Rücken an die Wand, Füße schulterbreit vor dem Körper, so tief rutschen, dass die Knie über den Fersen bleiben. Anfangs gern weniger tief als 90 Grad. Ruhig weiteratmen (H) > Pause: aufstehen, Beine locker ausschütteln (60 s) > Satz 2: wieder an die Wand, gleiche Position, weiteratmen, nicht pressen (H) > Pause: ein paar Schritte gehen (60 s) > Satz 3: letzter Satz, gleichmäßig atmen (H) > Lockern: Oberschenkel vorn dehnen, Ferse zum Po, je Seite 15 Sekunden (30 s)", 0);
+                wv.ParseRules("Abstand=2-3; Gruppe=Beine; Halten=20-60+5");
+                up.Items.Add(wv);
+                int nb = up.UpgradeBeats();
+                Check(nb == 3, "Update: 3 Ideen bekommen den Takt (" + nb + ")");
+                Check(up.Items[0].Step.IndexOf("{10×: runter 2, # 2}") > 0 && up.Items[1].SingleBeat != null && up.Items[2].Step == "Meine eigene Variante", "eigene Schritte bleiben unverändert");
+                Check(up.Items[3].RulesText == "Abstand=2-3; Gruppe=Beine; Halten=20-60+5" && up.Items[3].Step.StartsWith("Aufwärmen: 10 lockere Kniebeugen, danach"), "Trainingsregeln bleiben beim Update erhalten");
+                Check(up.UpgradeBeats() == 0, "Update: kein zweites Mal");
             }
 
             Console.WriteLine(fails == 0 ? "\nALLE TESTS OK" : "\n" + fails + " FEHLER");

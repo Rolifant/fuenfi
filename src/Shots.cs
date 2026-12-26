@@ -54,6 +54,20 @@ namespace Fuenfi
             Session(dir, "session_ende.png", menu.Items[12], Ui.Accents[5], 300, true, false, "", cfg);
             Session(dir, "session_zurueck.png", menu.Items[3], Ui.Accents[3], 300, true, true, "Angebot Müller, Abschnitt 3", cfg);
 
+            // Takt: Kniebeugen (mehrere Schritte) und Zappeln (ein Schritt)
+            MenuItem knie = menu.Items.Find(delegate(MenuItem x) { return x.Text.StartsWith("Kniebeugen und Wadenheben"); });
+            if (knie != null)
+            {
+                SessionForm sk = new SessionForm(knie, Ui.CategoryColor("Bewegung"), knie.DurationSec(cfg), cfg, 4);
+                Snap(sk, Path.Combine(dir, "session_takt.png"), delegate { sk.SimulateBeat(31.5); });
+            }
+            MenuItem zz = menu.Items.Find(delegate(MenuItem x) { return x.Text.StartsWith("Zehen in den Schuhen"); });
+            if (zz != null)
+            {
+                SessionForm sz = new SessionForm(zz, Ui.Accents[2], zz.DurationSec(cfg), cfg, 4);
+                Snap(sz, Path.Combine(dir, "session_takt_zappeln.png"), delegate { sz.SimulateBeat(12.3); });
+            }
+
             // Training: Karte, Halte-Satz, Bewertung, Rückmeldung, Regeln
             MenuItem wand = menu.Items.Find(delegate(MenuItem x) { return x.Text == "Wandsitz"; });
             if (wand != null)

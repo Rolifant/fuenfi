@@ -8,6 +8,104 @@ using System.Text.RegularExpressions;
 namespace Fuenfi
 {
     /// <summary>Ein Schritt einer angeleiteten Runde: „Titel: Anleitung (25 s)“.</summary>
+    /// <summary>Eine Phase im Takt: Ansage und Dauer. „#“ in der Ansage = Nummer der Wiederholung.</summary>
+    class BeatPhase
+    {
+        public string Text = "";
+        public double Seconds;
+
+        public string Word(int rep)
+        {
+            return Text.Replace("#", rep.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Takt einer Übung, in geschweiften Klammern im Schritt: {10×: runter 2, # 2}
+    /// = 10 Wiederholungen aus „runter“ (2 s) und der Zählung (2 s). Ohne „10×:“ läuft der Takt bis zum Schrittende.
+    /// </summary>
+    class Beat
+    {
+        public int Reps;
+        public readonly List<BeatPhase> Phases = new List<BeatPhase>();
+
+        public double Cycle
+        {
+            get
+            {
+                double c = 0;
+                foreach (BeatPhase p in Phases) c += p.Seconds;
+                return c;
+            }
+        }
+
+        public double Length
+        {
+            get { return Reps > 0 ? Reps * Cycle : 0; }
+        }
+
+        static readonly Regex BraceRx = new Regex(@"\{([^{}]*)\}");
+        static readonly Regex RepsRx = new Regex(@"^\s*(\d{1,3})\s*[×xX*]\s*:?\s*");
+        static readonly Regex PhaseRx = new Regex(@"^(.*?)\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:s|sek\.?)?\s*$");
+
+        public static Beat Parse(string inner)
+        {
+            Beat b = new Beat();
+            string t = inner ?? "";
+            Match m = RepsRx.Match(t);
+            if (m.Success)
+            {
+                b.Reps = Math.Min(500, int.Parse(m.Groups[1].Value));
+                t = t.Substring(m.Length);
+            }
+            foreach (string part in t.Split(new char[] { ',', ';', '|' }))
+            {
+                string q = part.Trim();
+                if (q.Length == 0) continue;
+                Match pm = PhaseRx.Match(q);
+                if (!pm.Success) return null;
+                double sec = double.Parse(pm.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (sec < 0.3 || sec > 120) return null;
+                BeatPhase ph = new BeatPhase();
+                ph.Text = pm.Groups[1].Value.Trim();
+                if (ph.Text == "-") ph.Text = "";
+                ph.Seconds = sec;
+                b.Phases.Add(ph);
+            }
+            if (b.Phases.Count == 0 || b.Cycle < 0.6) return null;
+            return b;
+        }
+
+        /// <summary>Entfernt {…} aus einem Text und liefert den Takt (oder null).</summary>
+        public static string Strip(string text, out Beat beat)
+        {
+            beat = null;
+            if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text ?? "";
+            Match m = BraceRx.Match(text);
+            if (!m.Success) return text;
+            beat = Parse(m.Groups[1].Value);
+            string r = text.Remove(m.Index, m.Length);
+            return Regex.Replace(r, @"\s{2,}", " ").Replace(" (", " (").Trim();
+        }
+
+        /// <summary>Alle Ansagen, die vorkommen können (für den Zwischenspeicher der Stimme).</summary>
+        public List<string> Words()
+        {
+            List<string> w = new List<string>();
+            int max = Reps > 0 ? Reps : 30;
+            foreach (BeatPhase p in Phases)
+            {
+                if (p.Text.Length == 0) continue;
+                if (p.Text.IndexOf('#') >= 0)
+                {
+                    for (int i = 1; i <= max; i++) if (!w.Contains(p.Word(i))) w.Add(p.Word(i));
+                }
+                else if (!w.Contains(p.Text)) w.Add(p.Text);
+            }
+            return w;
+        }
+    }
+
     class StepInfo
     {
         public string Title = "";
@@ -16,6 +114,7 @@ namespace Fuenfi
         public int Start;
         public bool Explicit;
         public bool IsHold;          // (H): Haltezeit mit Steigerung
+        public Beat Beat;            // {…}: Ansagen im Takt
 
         /// <summary>Ansage inklusive Haltezeit: „Satz 1. … 25 Sekunden halten.“</summary>
         public string SpokenFull
@@ -193,7 +292,7 @@ namespace Fuenfi
         public static StepInfo ParseStep(string raw)
         {
             StepInfo st = new StepInfo();
-            string t = (raw ?? "").Trim();
+            string t = Beat.Strip((raw ?? "").Trim(), out st.Beat);
             Match hm = HoldMarkRx.Match(t);
             if (hm.Success)
             {
@@ -256,6 +355,15 @@ namespace Fuenfi
                     if (extra > 0) extra--;
                 }
             }
+            // Schritte im Takt: genug Zeit für Ansage plus alle Wiederholungen
+            for (int i = 0; i < plan.Count; i++)
+            {
+                StepInfo st = plan[i];
+                if (st.Beat == null || st.Beat.Reps <= 0) continue;
+                double lead = TextUtil.SpeechSeconds(i == 0 ? StartPrefix(plan.Count) + st.Spoken : st.SpokenFull) + (i == 0 ? 1.5 : 0);
+                int need = (int)Math.Ceiling(lead + st.Beat.Length + 1.0);
+                if (need > st.Seconds) st.Seconds = need;
+            }
             int start = 0;
             foreach (StepInfo st in plan)
             {
@@ -263,6 +371,54 @@ namespace Fuenfi
                 start += st.Seconds;
             }
             return plan;
+        }
+
+        /// <summary>Ungefährer Anfang der Startansage (für die Zeitplanung des ersten Takts).</summary>
+        string StartPrefix(int steps)
+        {
+            return "Los geht's. " + Text + ". Etwa 5 Minuten. " + (steps > 1 ? steps + " Schritte. Erster Schritt: " : "");
+        }
+
+        /// <summary>Takt einer Idee mit nur einem Schritt (etwa Zappeln), sonst null.</summary>
+        public Beat SingleBeat
+        {
+            get
+            {
+                string[] r = Steps;
+                if (r.Length > 1) return null;
+                return ParseStep(r.Length == 1 ? r[0] : Step).Beat;
+            }
+        }
+
+        /// <summary>Mini-Schritt zum Anzeigen: ohne {Takt} und ohne (H).</summary>
+        public string StepDisplay
+        {
+            get
+            {
+                Beat b;
+                string t = Step;
+                while (t.IndexOf('{') >= 0)
+                {
+                    string n = Beat.Strip(t, out b);
+                    if (n == t) break;
+                    t = n;
+                }
+                return Regex.Replace(t, @"\s*\(\s*H\s*\)", "").Trim();
+            }
+        }
+
+        /// <summary>Alle Takt-Ansagen dieser Idee.</summary>
+        public List<string> BeatWords()
+        {
+            List<string> w = new List<string>();
+            string[] steps = Steps.Length > 0 ? Steps : new string[] { Step };
+            foreach (string r in steps)
+            {
+                Beat b = ParseStep(r).Beat;
+                if (b == null) continue;
+                foreach (string x in b.Words()) if (!w.Contains(x)) w.Add(x);
+            }
+            return w;
         }
 
         public string StepTitles(string separator)
@@ -295,6 +451,12 @@ namespace Fuenfi
                 int sum = 0;
                 foreach (StepInfo st in plan) sum += st.Seconds;
                 return sum;
+            }
+            Beat sb = SingleBeat;
+            if (sb != null && sb.Reps > 0)
+            {
+                double lead = TextUtil.SpeechSeconds("Los geht's. " + Text + ". 30 Sekunden.");
+                return Math.Max(BaseSeconds(s), (int)Math.Ceiling(lead + sb.Length + 1.0));
             }
             return BaseSeconds(s);
         }
@@ -363,7 +525,7 @@ namespace Fuenfi
             get { return Paths.Data("menue.txt"); }
         }
 
-        public const int Version = 3;
+        public const int Version = 4;
 
         public static TaskMenu LoadOrCreate()
         {
@@ -381,10 +543,12 @@ namespace Fuenfi
                 {
                     int n = v < 2 ? m.Upgrade() : 0;
                     int added = m.AddNewDefaults(v);
+                    int beats = v < 4 ? m.UpgradeBeats() : 0;
                     m.Save();
                     List<string> what = new List<string>();
                     if (n > 0) what.Add(n + " Ideen mit genauen Schrittfolgen");
                     if (added > 0) what.Add(added + " neue Trainings-Ideen mit Regeln");
+                    if (beats > 0) what.Add(beats + " Ideen mit Ansagen im Takt");
                     Log.Info("Menü auf Version " + Version + " gebracht" + (what.Count > 0 ? ": " + string.Join(", ", what.ToArray()) : ""));
                 }
             }
@@ -452,6 +616,44 @@ namespace Fuenfi
             return n;
         }
 
+        /// <summary>Unveränderte Standard-Ideen bekommen die Schritte mit Takt; eigene Änderungen bleiben.</summary>
+        public int UpgradeBeats()
+        {
+            Dictionary<string, string> defs = new Dictionary<string, string>();
+            foreach (MenuItem d in Defaults()) defs[d.Key] = d.Step;
+            int n = 0;
+            foreach (MenuItem it in Items)
+            {
+                for (int i = 0; i < OldSteps30.GetLength(0); i++)
+                {
+                    if (OldSteps30[i, 0] != it.Key || OldSteps30[i, 1] != it.Step) continue;
+                    string neu;
+                    if (defs.TryGetValue(it.Key, out neu) && neu != it.Step)
+                    {
+                        it.Step = neu;
+                        n++;
+                    }
+                }
+            }
+            return n;
+        }
+
+        /// <summary>Schritte der Standard-Ideen aus Version 1.2/1.3 (Menü-Version 3) – nur diese bekommen beim Update den Takt.</summary>
+        static readonly string[,] OldSteps30 =
+        {
+            { "bewegung|fenster auf, 10 tiefe atemzüge, schultern kreisen", "Fenster auf: weit öffnen (20 s) > Atmen: 10-mal tief durch die Nase ein, langsam durch den Mund aus (150 s) > Schultern: 10-mal nach hinten kreisen, dann 10-mal nach vorn (60 s) > Strecken: Arme hoch, ganz lang machen, dann locker fallen lassen (50 s) > Fenster zu: wieder schließen (20 s)" },
+            { "bewegung|dehnen: nacken, schultern, rücken, hüfte", "Nacken rechts: Kopf langsam zur rechten Schulter neigen, linke Schulter bleibt unten. Nur bis zum leichten Ziehen. (25 s) > Nacken links: Kopf zur linken Schulter neigen, rechte Schulter bleibt unten. (25 s) > Nacken hinten: Kinn sanft Richtung Brust, Nacken lang machen. (20 s) > Schulter rechts: rechten Arm gestreckt vor der Brust nach links ziehen, linke Hand am Oberarm. (25 s) > Schulter links: linken Arm vor der Brust nach rechts ziehen, rechte Hand am Oberarm. (25 s) > Schultern kreisen: 10-mal langsam nach hinten. (20 s) > Oberer Rücken: Hände vor der Brust verschränken, Arme nach vorn schieben, Rücken rund machen. (25 s) > Flanke rechts: Arme über den Kopf, Oberkörper nach links neigen. (25 s) > Flanke links: Arme über den Kopf, Oberkörper nach rechts neigen. (25 s) > Hüfte rechts: großer Schritt nach vorn mit links, rechtes Bein hinten gestreckt, Becken nach vorn schieben. Bei Bedarf festhalten. (30 s) > Hüfte links: großer Schritt nach vorn mit rechts, linkes Bein hinten gestreckt, Becken nach vorn schieben. (30 s) > Ausschütteln: Arme und Beine locker ausschütteln, einmal tief durchatmen. (25 s)" },
+            { "bewegung|kniebeugen und wadenheben im wechsel", "Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen (45 s) > Wadenheben 1: 15-mal auf die Zehenspitzen und langsam ab (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 2: 10-mal, ruhig und gleichmäßig (45 s) > Wadenheben 2: 15-mal, oben kurz halten (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 3: 10-mal, so tief wie es angenehm ist (45 s) > Wadenheben 3: 15-mal (35 s) > Ausklang: ein paar Schritte gehen, durchatmen (20 s)" },
+            { "training|wandsitz", "Aufwärmen: 10 lockere Kniebeugen, Beine ausschütteln (40 s) > Satz 1: Rücken an die Wand, Füße schulterbreit vor dem Körper, so tief rutschen, dass die Knie über den Fersen bleiben. Anfangs gern weniger tief als 90 Grad. Ruhig weiteratmen (H) > Pause: aufstehen, Beine locker ausschütteln (60 s) > Satz 2: wieder an die Wand, gleiche Position, weiteratmen, nicht pressen (H) > Pause: ein paar Schritte gehen (60 s) > Satz 3: letzter Satz, gleichmäßig atmen (H) > Lockern: Oberschenkel vorn dehnen, Ferse zum Po, je Seite 15 Sekunden (30 s)" },
+            { "training|unterarmstütz (plank)", "Aufwärmen: Vierfüßlerstand, Rücken abwechselnd rund und hohl machen (40 s) > Satz 1: Unterarme unter den Schultern, Körper gerade von Kopf bis Ferse, Bauch und Po fest. Zu schwer: Knie am Boden lassen. Weiteratmen (H) > Pause: auf die Knie, locker lassen (45 s) > Satz 2: gleiche Position, Hüfte nicht durchhängen lassen (H) > Pause: locker lassen (45 s) > Satz 3: letzter Satz, ruhig atmen, nicht pressen (H) > Lockern: Kindhaltung, auf die Fersen setzen, Arme nach vorn, Rücken lang (30 s)" },
+            { "zappeln|zehen in den schuhen krallen und lösen", "10-mal, ganz unauffällig" },
+            { "zappeln|fäuste ballen und öffnen", "Langsam, 10-mal" },
+            { "zappeln|schultern hochziehen, halten, fallen lassen", "3 Sekunden halten" },
+            { "zappeln|füße fest in den boden drücken", "5 Sekunden drücken, lösen" },
+            { "zappeln|sitzend knie heben im wechsel", "Links, rechts, 20-mal" },
+            { "zappeln|bauch anspannen und lösen", "5-mal" }
+        };
+
         void LoadFile()
         {
             List<MenuItem> list = new List<MenuItem>();
@@ -492,6 +694,8 @@ namespace Fuenfi
             b.AppendLine("# Ohne Sekundenangabe gilt die Session-Dauer aus den Einstellungen (Zappeln: Zappel-Dauer).");
             b.AppendLine("# Schrittfolge: Schritte mit > trennen, je Schritt  Titel: Anleitung (25 s)");
             b.AppendLine("#   Fünfi sagt jeden Schritt mit Anleitung an. Schritte ohne (… s) teilen sich die restliche Session-Zeit.");
+            b.AppendLine("# Takt:  {10×: runter 2, # 2} im Schritt = 10 Wiederholungen, Fünfi sagt „runter“ und nach 2 s die Zahl (# = Nummer).");
+            b.AppendLine("#   Phasen mit Komma trennen, Sekunden mit Punkt (1.5). Ohne „10×:“ läuft der Takt bis zum Schrittende.");
             b.AppendLine("# Regeln (für Training):  Abstand=2-3; Gruppe=Beine; Halten=20-60+5");
             b.AppendLine("#   Abstand: frühestens nach 2, spätestens nach 3 Tagen wieder (2 = nie an zwei Tagen hintereinander).");
             b.AppendLine("#   Gruppe: Ideen derselben Muskelgruppe teilen sich die Erholung.");
@@ -543,15 +747,15 @@ namespace Fuenfi
             d.Add(new MenuItem("Putzen", "Pflanzen gießen", "Gießkanne füllen", 0));
             // Bewegung
             d.Add(new MenuItem("Bewegung", "Einmal raus: Briefkasten, Block, frische Luft", "Schuhe an", 0));
-            d.Add(new MenuItem("Bewegung", "Fenster auf, 10 tiefe Atemzüge, Schultern kreisen", "Fenster auf: weit öffnen (20 s) > Atmen: 10-mal tief durch die Nase ein, langsam durch den Mund aus (150 s) > Schultern: 10-mal nach hinten kreisen, dann 10-mal nach vorn (60 s) > Strecken: Arme hoch, ganz lang machen, dann locker fallen lassen (50 s) > Fenster zu: wieder schließen (20 s)", 0));
+            d.Add(new MenuItem("Bewegung", "Fenster auf, 10 tiefe Atemzüge, Schultern kreisen", "Fenster auf: weit öffnen (20 s) > Atmen: 10-mal tief durch die Nase ein, langsam durch den Mund aus {10×: einatmen 4, ausatmen 6} (110 s) > Schultern hinten: 10-mal langsam nach hinten kreisen {10×: # 3} (40 s) > Schultern vorn: 10-mal nach vorn kreisen {10×: # 3} (40 s) > Strecken: Arme hoch, ganz lang machen, dann locker fallen lassen {3×: strecken 4, fallen lassen 3} (30 s) > Fenster zu: wieder schließen (20 s)", 0));
             d.Add(new MenuItem("Bewegung", "Treppe dreimal rauf und runter", "Aufstehen", 0));
-            d.Add(new MenuItem("Bewegung", "Dehnen: Nacken, Schultern, Rücken, Hüfte", "Nacken rechts: Kopf langsam zur rechten Schulter neigen, linke Schulter bleibt unten. Nur bis zum leichten Ziehen. (25 s) > Nacken links: Kopf zur linken Schulter neigen, rechte Schulter bleibt unten. (25 s) > Nacken hinten: Kinn sanft Richtung Brust, Nacken lang machen. (20 s) > Schulter rechts: rechten Arm gestreckt vor der Brust nach links ziehen, linke Hand am Oberarm. (25 s) > Schulter links: linken Arm vor der Brust nach rechts ziehen, rechte Hand am Oberarm. (25 s) > Schultern kreisen: 10-mal langsam nach hinten. (20 s) > Oberer Rücken: Hände vor der Brust verschränken, Arme nach vorn schieben, Rücken rund machen. (25 s) > Flanke rechts: Arme über den Kopf, Oberkörper nach links neigen. (25 s) > Flanke links: Arme über den Kopf, Oberkörper nach rechts neigen. (25 s) > Hüfte rechts: großer Schritt nach vorn mit links, rechtes Bein hinten gestreckt, Becken nach vorn schieben. Bei Bedarf festhalten. (30 s) > Hüfte links: großer Schritt nach vorn mit rechts, linkes Bein hinten gestreckt, Becken nach vorn schieben. (30 s) > Ausschütteln: Arme und Beine locker ausschütteln, einmal tief durchatmen. (25 s)", 0));
-            d.Add(new MenuItem("Bewegung", "Kniebeugen und Wadenheben im Wechsel", "Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen (45 s) > Wadenheben 1: 15-mal auf die Zehenspitzen und langsam ab (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 2: 10-mal, ruhig und gleichmäßig (45 s) > Wadenheben 2: 15-mal, oben kurz halten (35 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 3: 10-mal, so tief wie es angenehm ist (45 s) > Wadenheben 3: 15-mal (35 s) > Ausklang: ein paar Schritte gehen, durchatmen (20 s)", 0));
+            d.Add(new MenuItem("Bewegung", "Dehnen: Nacken, Schultern, Rücken, Hüfte", "Nacken rechts: Kopf langsam zur rechten Schulter neigen, linke Schulter bleibt unten. Nur bis zum leichten Ziehen. (25 s) > Nacken links: Kopf zur linken Schulter neigen, rechte Schulter bleibt unten. (25 s) > Nacken hinten: Kinn sanft Richtung Brust, Nacken lang machen. (20 s) > Schulter rechts: rechten Arm gestreckt vor der Brust nach links ziehen, linke Hand am Oberarm. (25 s) > Schulter links: linken Arm vor der Brust nach rechts ziehen, rechte Hand am Oberarm. (25 s) > Schultern kreisen: 10-mal langsam nach hinten. {10×: # 2} (26 s) > Oberer Rücken: Hände vor der Brust verschränken, Arme nach vorn schieben, Rücken rund machen. (22 s) > Flanke rechts: Arme über den Kopf, Oberkörper nach links neigen. (25 s) > Flanke links: Arme über den Kopf, Oberkörper nach rechts neigen. (25 s) > Hüfte rechts: großer Schritt nach vorn mit links, rechtes Bein hinten gestreckt, Becken nach vorn schieben. Bei Bedarf festhalten. (30 s) > Hüfte links: großer Schritt nach vorn mit rechts, linkes Bein hinten gestreckt, Becken nach vorn schieben. (30 s) > Ausschütteln: Arme und Beine locker ausschütteln, einmal tief durchatmen. (22 s)", 0));
+            d.Add(new MenuItem("Bewegung", "Kniebeugen und Wadenheben im Wechsel", "Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen {10×: runter 2, # 2} (55 s) > Wadenheben 1: 15-mal auf die Zehenspitzen und langsam ab {15×: # 1, runter 1.2} (40 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 2: 10-mal, ruhig und gleichmäßig {10×: runter 2, # 2} (45 s) > Wadenheben 2: 15-mal, oben kurz halten {15×: # 1, halten 0.8, runter 1} (48 s) > Pause: locker ausschütteln (20 s) > Kniebeugen 3: 10-mal, so tief wie es angenehm ist {10×: runter 2, # 2} (48 s) > Wadenheben 3: 15-mal {15×: # 1, runter 1.2} (38 s) > Ausklang: ein paar Schritte gehen, durchatmen (20 s)", 0));
             d.Add(new MenuItem("Bewegung", "Kurze Gassirunde", "Leine holen", 0));
             d.Add(new MenuItem("Bewegung", "Ein Lied laut und dazu bewegen", "Lieblingslied anmachen", 0));
             // Training (mit Regeln: Rhythmus, Muskelgruppe, Steigerung der Haltezeit)
             MenuItem wand = new MenuItem("Training", "Wandsitz",
-                "Aufwärmen: 10 lockere Kniebeugen, Beine ausschütteln (40 s) > "
+                "Aufwärmen: 10 lockere Kniebeugen, danach Beine ausschütteln {10×: runter 1.5, # 1.5} (48 s) > "
                 + "Satz 1: Rücken an die Wand, Füße schulterbreit vor dem Körper, so tief rutschen, dass die Knie über den Fersen bleiben. Anfangs gern weniger tief als 90 Grad. Ruhig weiteratmen (H) > "
                 + "Pause: aufstehen, Beine locker ausschütteln (60 s) > "
                 + "Satz 2: wieder an die Wand, gleiche Position, weiteratmen, nicht pressen (H) > "
@@ -561,7 +765,7 @@ namespace Fuenfi
             wand.ParseRules("Abstand=2-3; Gruppe=Beine; Halten=20-60+5");
             d.Add(wand);
             MenuItem plank = new MenuItem("Training", "Unterarmstütz (Plank)",
-                "Aufwärmen: Vierfüßlerstand, Rücken abwechselnd rund und hohl machen (40 s) > "
+                "Aufwärmen: Vierfüßlerstand, Rücken abwechselnd rund und hohl machen {5×: rund 3, hohl 3} (45 s) > "
                 + "Satz 1: Unterarme unter den Schultern, Körper gerade von Kopf bis Ferse, Bauch und Po fest. Zu schwer: Knie am Boden lassen. Weiteratmen (H) > "
                 + "Pause: auf die Knie, locker lassen (45 s) > "
                 + "Satz 2: gleiche Position, Hüfte nicht durchhängen lassen (H) > "
@@ -590,13 +794,13 @@ namespace Fuenfi
             d.Add(new MenuItem("Gönn dir", "Gesicht kalt waschen, Zähne putzen", "Gesicht: kalt waschen und abtrocknen > Zähne: gründlich putzen", 0));
             d.Add(new MenuItem("Gönn dir", "Einen Snack in Ruhe essen", "Obst oder Nüsse holen", 0));
             // Zappeln (Mikrobewegungen, 30 Sekunden)
-            d.Add(new MenuItem(Micro, "Zehen in den Schuhen krallen und lösen", "10-mal, ganz unauffällig", 0));
-            d.Add(new MenuItem(Micro, "Fäuste ballen und öffnen", "Langsam, 10-mal", 0));
-            d.Add(new MenuItem(Micro, "Schultern hochziehen, halten, fallen lassen", "3 Sekunden halten", 0));
-            d.Add(new MenuItem(Micro, "Füße fest in den Boden drücken", "5 Sekunden drücken, lösen", 0));
-            d.Add(new MenuItem(Micro, "Sitzend Knie heben im Wechsel", "Links, rechts, 20-mal", 0));
+            d.Add(new MenuItem(Micro, "Zehen in den Schuhen krallen und lösen", "10-mal, ganz unauffällig {10×: krallen 1, lösen 1.2}", 0));
+            d.Add(new MenuItem(Micro, "Fäuste ballen und öffnen", "Ruhig, 10-mal {10×: ballen 1, öffnen 1.2}", 0));
+            d.Add(new MenuItem(Micro, "Schultern hochziehen, halten, fallen lassen", "3 Sekunden halten, 3-mal {3×: hoch 1, halten 3, fallen lassen 2}", 0));
+            d.Add(new MenuItem(Micro, "Füße fest in den Boden drücken", "5 Sekunden drücken, lösen, 3-mal {3×: drücken 5, lösen 2}", 0));
+            d.Add(new MenuItem(Micro, "Sitzend Knie heben im Wechsel", "Links, rechts, je 10-mal {10×: links 1, rechts 1}", 0));
             d.Add(new MenuItem(Micro, "Fidget, Stift oder Ring drehen", "Einfach drauflos", 0));
-            d.Add(new MenuItem(Micro, "Bauch anspannen und lösen", "5-mal", 0));
+            d.Add(new MenuItem(Micro, "Bauch anspannen und lösen", "5-mal {5×: anspannen 2.5, lösen 2}", 0));
             return d;
         }
 

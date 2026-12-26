@@ -35,6 +35,14 @@ namespace Fuenfi
         bool askRating, trainingReported;
         string trainingFeedback;
         int lastCue = -1;
+
+        // Takt
+        readonly Beat singleBeat;
+        int beatStep = -2;          // Schritt, zu dem der laufende Takt gehört (-1 = ganze Session)
+        double beatStart = -1;      // Sessionzeit, ab der der Takt zählt
+        int beatRep = -1, beatPhase = -1;
+        string beatWord = "";
+        bool beatDone;
         DateTime last = DateTime.Now, endedAt;
         float time, blinkT = -1f, nextBlink = 2f;
         Mood mood = Mood.Working;
@@ -44,7 +52,7 @@ namespace Fuenfi
         readonly PillButton bPause, bDone, bCancel, bBack, bPlus, bFree, bEasy, bOk, bHard;
         readonly Timer timer;
         readonly int W, H;
-        readonly Font fCat, fTitle, fTime, fSmall, fStep, fStepB, fEndHead, fEnd, fStepTitle, fInstr;
+        readonly Font fCat, fTitle, fTime, fSmall, fStep, fStepB, fEndHead, fEnd, fStepTitle, fInstr, fBeat;
         RectangleF ringBox;
         Rectangle closeRect;
 
@@ -59,6 +67,7 @@ namespace Fuenfi
             plan = it.StepPlan(s);
             anlaufNr = anlaufNummer;
             isTraining = it.HasRhythm || it.HasHold;
+            singleBeat = plan.Count > 1 ? null : it.SingleBeat;
             foreach (StepInfo st in plan) if (st.IsHold) holdPlanned++;
 
             FormBorderStyle = FormBorderStyle.None;
@@ -83,6 +92,7 @@ namespace Fuenfi
             fEnd = Ui.F(9f, FontStyle.Regular);
             fStepTitle = Ui.F(10.5f, FontStyle.Bold);
             fInstr = Ui.F(9f, FontStyle.Regular);
+            fBeat = Ui.F(14f, FontStyle.Bold);
 
             ringBox = new RectangleF(Ui.Pf(24), Ui.Pf(92), Ui.Pf(150), Ui.Pf(150));
             closeRect = new Rectangle(W - Ui.Px(32), Ui.Px(10), Ui.Px(22), Ui.Px(22));
@@ -188,6 +198,20 @@ namespace Fuenfi
             }
         }
 
+        /// <summary>Für Bildschirmfotos/Test: Takt zum Zeitpunkt „seconds“ (Ansage des Schritts als beendet angenommen).</summary>
+        public void SimulateBeat(double seconds)
+        {
+            time = 1.3f;
+            elapsed = seconds;
+            UpdateStep(false);
+            double s0 = plan.Count > 1 && stepIdx >= 0 ? plan[stepIdx].Start : 0;
+            elapsed = s0 + 1.05;
+            Beats();
+            elapsed = seconds;
+            beatRep = beatPhase = -1;
+            Beats();
+        }
+
         /// <summary>Für Bildschirmfotos/Test: Bewertung am Ende.</summary>
         public void SimulateRate(string rating)
         {
@@ -219,6 +243,7 @@ namespace Fuenfi
             {
                 UpdateStep(true);
                 Cues();
+                Beats();
                 if (elapsed >= total) EnterEnd(true);
             }
 
@@ -264,9 +289,88 @@ namespace Fuenfi
                 else if (cur.Seconds >= 40 && left == cur.Seconds / 2) { if (cfg.SpeechOn) Voice.Say("Halbzeit."); }
                 else if (left >= 1 && left <= 3 && cfg.SoundOn) Sound.Tick();
             }
-            else if (stepIdx + 1 < plan.Count && plan[stepIdx + 1].IsHold && cur.Seconds >= 20 && left == 5)
+            else if (cur.Beat == null && stepIdx + 1 < plan.Count && plan[stepIdx + 1].IsHold && cur.Seconds >= 20 && left == 5)
             {
                 if (cfg.SpeechOn) Voice.Say("Gleich geht's weiter.");
+            }
+        }
+
+        /// <summary>Ansagen im Takt: wartet, bis die Ansage des Schritts zu Ende ist, dann Phase für Phase.</summary>
+        void Beats()
+        {
+            if (paused) return;
+            Beat b;
+            double s0, s1;
+            int key;
+            if (plan.Count > 1)
+            {
+                if (stepIdx < 0 || stepIdx >= plan.Count) return;
+                b = plan[stepIdx].Beat;
+                s0 = plan[stepIdx].Start;
+                s1 = s0 + plan[stepIdx].Seconds;
+                key = stepIdx;
+            }
+            else
+            {
+                b = singleBeat;
+                s0 = 0;
+                s1 = total;
+                key = -1;
+            }
+            if (key != beatStep)
+            {
+                beatStep = key;
+                beatStart = -1;
+                beatRep = beatPhase = -1;
+                beatWord = "";
+                beatDone = false;
+            }
+            if (b == null || beatDone) return;
+            if (beatStart < 0)
+            {
+                double since = elapsed - s0;
+                bool talking = cfg.SpeechOn && Voice.Busy;
+                if (since < 1.0 || (talking && since < 25)) return;
+                beatStart = elapsed + (cfg.SpeechOn ? 0.4 : 0.8);
+            }
+            double t = elapsed - beatStart;
+            if (t < 0 || elapsed >= s1 - 0.15) return;
+            double cyc = b.Cycle;
+            int rep = (int)Math.Floor(t / cyc);
+            if (b.Reps > 0 && rep >= b.Reps)
+            {
+                beatDone = true;
+                beatWord = "";
+                Invalidate();
+                return;
+            }
+            double within = t - rep * cyc, acc = 0;
+            int ph = 0;
+            for (; ph < b.Phases.Count - 1; ph++)
+            {
+                acc += b.Phases[ph].Seconds;
+                if (within < acc) break;
+            }
+            if (rep == beatRep && ph == beatPhase) return;
+            beatRep = rep;
+            beatPhase = ph;
+            string word = b.Phases[ph].Word(rep + 1);
+            if (word.Length > 0)
+            {
+                beatWord = word;
+                bool spoken = cfg.SpeechOn && cfg.BeatVoiceOn && Voice.Cue(word);
+                if (!spoken && cfg.SoundOn) Sound.Tick();
+            }
+            Invalidate();
+        }
+
+        /// <summary>Takt des gerade laufenden Abschnitts (oder null).</summary>
+        Beat CurrentBeat
+        {
+            get
+            {
+                if (plan.Count > 1) return stepIdx >= 0 && stepIdx < plan.Count ? plan[stepIdx].Beat : null;
+                return singleBeat;
             }
         }
 
@@ -431,6 +535,7 @@ namespace Fuenfi
             welcomedBack = false;
             away = false;
             stepIdx = -1;
+            beatStep = -2;
             mood = Mood.Working;
             ShowButtons(false);
             if (cfg.SoundOn) Sound.Start();
@@ -565,16 +670,33 @@ namespace Fuenfi
                         g.FillPath(bb, bp);
                 }
                 string instr = paused ? "Pause – weiter, wenn du so weit bist." : cur.Text;
-                Ui.Text(g, instr, fInstr, Color.FromArgb(60, 60, 70), new RectangleF(rx, y0 + Ui.Pf(32), rw, Ui.Pf(66)), StringAlignment.Near, StringAlignment.Near, true);
+                if (cur.Beat != null && beatWord.Length > 0 && !paused)
+                {
+                    DrawBeat(g, cur.Beat, new RectangleF(rx, y0 + Ui.Pf(31), rw, Ui.Pf(24)));
+                    Ui.Text(g, instr, fInstr, Color.FromArgb(60, 60, 70), new RectangleF(rx, y0 + Ui.Pf(56), rw, Ui.Pf(42)), StringAlignment.Near, StringAlignment.Near, true);
+                }
+                else
+                {
+                    Ui.Text(g, instr, fInstr, Color.FromArgb(60, 60, 70), new RectangleF(rx, y0 + Ui.Pf(32), rw, Ui.Pf(66)), StringAlignment.Near, StringAlignment.Near, true);
+                }
                 string next = stepIdx + 1 < plan.Count ? "Danach: " + plan[stepIdx + 1].Title : "Letzter Schritt";
                 Ui.Text(g, next, fSmall, Ui.Muted, new RectangleF(rx, y0 + Ui.Pf(99), rw, Ui.Pf(18)), StringAlignment.Near, StringAlignment.Center, false);
             }
             else
             {
-                string tip = countUp ? "Läuft gerade? Dann weiter so. Fertig klicken, wenn du aufhörst."
-                          : paused ? "Kurz verschnaufen ist erlaubt."
-                          : (item.Step.Length > 0 ? "Erster Mini-Schritt:\n" + item.Step : "Einfach anfangen. Schlecht anfangen zählt.");
-                Ui.Text(g, tip, fStep, Ui.Muted, new RectangleF(rx - Ui.Pf(4), ty, rw + Ui.Pf(8), Ui.Pf(62)), StringAlignment.Center, StringAlignment.Near, true);
+                string shownStep = item.StepDisplay;
+                if (singleBeat != null && !countUp && !paused && beatWord.Length > 0)
+                {
+                    DrawBeat(g, singleBeat, new RectangleF(rx - Ui.Pf(4), ty, rw + Ui.Pf(8), Ui.Pf(26)));
+                    Ui.Text(g, shownStep, fStep, Ui.Muted, new RectangleF(rx - Ui.Pf(4), ty + Ui.Pf(28), rw + Ui.Pf(8), Ui.Pf(36)), StringAlignment.Center, StringAlignment.Near, true);
+                }
+                else
+                {
+                    string tip = countUp ? "Läuft gerade? Dann weiter so. Fertig klicken, wenn du aufhörst."
+                              : paused ? "Kurz verschnaufen ist erlaubt."
+                              : (shownStep.Length > 0 ? "Erster Mini-Schritt:\n" + shownStep : "Einfach anfangen. Schlecht anfangen zählt.");
+                    Ui.Text(g, tip, fStep, Ui.Muted, new RectangleF(rx - Ui.Pf(4), ty, rw + Ui.Pf(8), Ui.Pf(62)), StringAlignment.Center, StringAlignment.Near, true);
+                }
             }
 
             // Lesezeichen-Beschriftung
@@ -592,6 +714,17 @@ namespace Fuenfi
             using (GraphicsPath p = Ui.Round(new RectangleF(0.5f, 0.5f, W - 1.5f, H - 1.5f), Ui.Pf(16)))
             using (Pen pen = new Pen(Ui.Lighten(accent, 0.3f), Math.Max(1f, Ui.Pf(1.2f))))
                 g.DrawPath(pen, p);
+        }
+
+        /// <summary>Taktanzeige: aktuelles Wort groß, daneben Wiederholung „3 / 10“ und Punkte für die Phasen.</summary>
+        void DrawBeat(Graphics g, Beat b, RectangleF r)
+        {
+            Color ink = Ui.Darken(accent, 0.25f);
+            string count = b.Reps > 0 ? (beatRep + 1) + " / " + b.Reps : "";
+            float cw = count.Length > 0 ? Ui.Pf(54) : 0f;
+            Ui.Text(g, beatWord, fBeat, ink, new RectangleF(r.X, r.Y, r.Width - cw, r.Height), StringAlignment.Near, StringAlignment.Center, false);
+            if (count.Length > 0)
+                Ui.Text(g, count, fStepB, Ui.Muted, new RectangleF(r.Right - cw, r.Y, cw, r.Height), StringAlignment.Far, StringAlignment.Center, false);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

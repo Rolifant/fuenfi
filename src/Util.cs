@@ -9,7 +9,7 @@ namespace Fuenfi
     static class AppInfo
     {
         public const string Name = "Fünfi";
-        public const string Version = "1.3";
+        public const string Version = "1.4";
     }
 
     /// <summary>Datenordner: "Daten" neben der exe (portabel), sonst %APPDATA%\Fuenfi.</summary>
@@ -183,6 +183,12 @@ namespace Fuenfi
                 if (depth == 0) sb.Append(c);
             }
             return sb.ToString().Replace("  ", " ").Trim();
+        }
+
+        /// <summary>Grobe Sprechdauer einer Ansage in Sekunden (deutsch, normales Tempo).</summary>
+        public static double SpeechSeconds(string s)
+        {
+            return 0.8 + Speakable(s).Length / 13.0;
         }
 
         public static string Clip(string s, int max)

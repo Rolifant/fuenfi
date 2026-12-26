@@ -59,6 +59,19 @@ Bewegung | Dehnen: Nacken, Schultern, Rücken, Hüfte | Nacken rechts: Kopf lang
 
 Dieses Dehnprogramm hat 12 Schritte mit festen Haltezeiten, jede Seite einzeln, zusammen 5 Minuten. Die Auswahl ist gewichtet: nach Meetings eher Bewegung, bei Ablenkung eher Aufräumen und Papierkram, abends kaum Putzen. Was in den letzten 20 Stunden dran war, kommt seltener.
 
+## Ansagen im Takt
+
+Übungen mit Wiederholungen bekommen einen Takt in geschweiften Klammern im Schritt:
+
+```
+Kniebeugen 1: 10-mal, Po nach hinten, Knie über den Füßen {10×: runter 2, # 2} (55 s)
+```
+
+- `10×:` Wiederholungen (ohne Angabe bis zum Schrittende), danach Phasen mit Ansage und Sekunden, durch Komma getrennt, Dezimalstellen mit Punkt (`1.5`). `#` wird zur Nummer der Wiederholung: „runter“ … „eins“ … „runter“ … „zwei“.
+- Der Takt beginnt, wenn die Ansage des Schritts zu Ende ist. Das Fenster zeigt das aktuelle Wort groß und „3 / 10“.
+- Die Ansagen werden beim Start der Session vorbereitet; ist eine noch nicht fertig oder sind Ansagen aus, tickt Fünfi im Takt. Abschaltbar unter Einstellungen → Erinnerungen → „Takt ansagen“.
+- Vorbelegt für Atmen (4 s ein, 6 s aus), Schultern kreisen, Strecken, Kniebeugen, Wadenheben, das Aufwärmen bei Wandsitz und Plank sowie sechs Zappel-Übungen. Beim Update auf 1.4 werden nur unveränderte Standard-Ideen umgestellt.
+
 ## Stimme
 
 Fünfi spricht mit einer neuronalen Stimme von [Piper](https://github.com/rhasspy/piper), die lokal auf dem PC läuft, oder mit einer Windows-Stimme.

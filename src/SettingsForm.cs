@@ -18,6 +18,7 @@ namespace Fuenfi
         readonly Color accent = Ui.Accents[1];
 
         NumericUpDown nInterval, nJitter, nGrace, nMax, nGap, nBreak, nSession, nMicro, nMeeting, nDistract, nRestless;
+        CheckBox cBeat;
         CheckBox cQuiet, cSound, cSpeech, cHotkeys, cAutostart, cMeeting, cDistract, cRestless, cFull, cMic;
         ComboBox cbVoice;
         NumericUpDown nRate;
@@ -260,6 +261,8 @@ namespace Fuenfi
             f.Controls.Add(cSound);
             cSpeech = C("Sprachansagen (Start, Teilschritte, Ende)", cfg.SpeechOn);
             f.Controls.Add(cSpeech);
+            cBeat = C("Takt ansagen bei Wiederholungen (runter – eins – runter – zwei …)", cfg.BeatVoiceOn);
+            f.Controls.Add(cBeat);
             cbVoice = new ComboBox();
             cbVoice.DropDownStyle = ComboBoxStyle.DropDownList;
             cbVoice.Width = Ui.Px(300);
@@ -449,7 +452,7 @@ namespace Fuenfi
             {
                 int sec = it.DurationSec(cfg);
                 string dur = sec % 60 == 0 ? (sec / 60) + " Min." : sec + " Sek.";
-                string stepCol = it.Steps.Length > 1 ? it.Steps.Length + " Schritte: " + it.StepTitles(", ") : it.Step;
+                string stepCol = it.Steps.Length > 1 ? it.Steps.Length + " Schritte: " + it.StepTitles(", ") : it.StepDisplay;
                 ListViewItem li = new ListViewItem(new string[] { it.Category, it.Text, stepCol, dur, it.RulesDescription });
                 li.Checked = it.Enabled;
                 li.ForeColor = it.Enabled ? Ui.Ink : Ui.Muted;
@@ -533,6 +536,7 @@ namespace Fuenfi
             cfg.MicroSec = (int)nMicro.Value;
             cfg.SoundOn = cSound.Checked;
             cfg.SpeechOn = cSpeech.Checked;
+            cfg.BeatVoiceOn = cBeat.Checked;
             VoiceInfo sel = cbVoice.SelectedItem as VoiceInfo;
             cfg.VoiceId = sel != null ? sel.Id : "";
             cfg.SpeechRate = (int)nRate.Value;
@@ -708,7 +712,8 @@ namespace Fuenfi
             Label hint = new Label();
             hint.Text = "Schrittfolge: Schritte mit > trennen, je Schritt Titel: Anleitung (Sekunden), etwa: "
                 + "Nacken rechts: Kopf zur rechten Schulter neigen (25 s) > Nacken links: Kopf zur linken Schulter neigen (25 s). "
-                + "Schritte ohne Sekundenangabe teilen sich die Session-Dauer. (H) statt Sekunden: Haltezeit aus der Steigerung unten.";
+                + "Schritte ohne Sekundenangabe teilen sich die Session-Dauer. (H) statt Sekunden: Haltezeit aus der Steigerung unten. "
+                + "Takt: {10×: runter 2, # 2} = 10-mal „runter“ und nach 2 s die Zahl; Phasen mit Komma, Sekunden mit Punkt (1.5).";
             hint.ForeColor = Ui.Muted;
             hint.AutoSize = true;
             hint.MaximumSize = new Size(Ui.Px(440), 0);

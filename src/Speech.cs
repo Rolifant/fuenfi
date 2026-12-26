@@ -225,6 +225,70 @@ namespace Fuenfi
             else SapiSay(v, text, rate);
         }
 
+        /// <summary>
+        /// Kurze Ansage im Takt („runter“, „3“): spielt nur, wenn sie sofort bereitsteht (zwischengespeichert
+        /// oder Windows-Stimme). Sonst false – der Aufrufer tickt stattdessen –, und die Ansage wird für das nächste Mal erzeugt.
+        /// </summary>
+        public static bool Cue(string text)
+        {
+            if (!Enabled || !Native.IsWindows || string.IsNullOrEmpty(text)) return false;
+            if (ui == null) ui = SynchronizationContext.Current;
+            VoiceInfo v = Active;
+            if (v == null) return false;
+            if (!v.Neural)
+            {
+                SapiSay(v, text, rate);
+                return true;
+            }
+            string norm = Normalize(text);
+            if (norm.Length == 0 || failures >= 3) return false;
+            string file = CacheFile(v, rate, norm);
+            string full = Path.Combine(CacheDir, file);
+            if (File.Exists(full))
+            {
+                int my = Interlocked.Increment(ref seq);
+                pendingPlay = false;
+                PlayFile(full, my);
+                return true;
+            }
+            Enqueue(new Job { Voice = v, Text = norm, File = file, Play = false, Rate = rate }, false);
+            return false;
+        }
+
+        /// <summary>Spricht gerade etwas oder steht eine Ansage unmittelbar bevor?</summary>
+        public static bool Busy
+        {
+            get
+            {
+                if (!Enabled || !Native.IsWindows) return false;
+                if (pendingPlay) return true;
+                if ((DateTime.Now - postedAt).TotalMilliseconds < 400) return true;
+                if (open)
+                {
+                    StringBuilder sb = new StringBuilder(32);
+                    try
+                    {
+                        if (mciSendString("status fuenfistimme mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString().StartsWith("play", StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    catch { }
+                }
+                if (sp != null)
+                {
+                    try
+                    {
+                        object st = sp.GetType().InvokeMember("Status", BindingFlags.GetProperty, null, sp, null);
+                        int running = (int)st.GetType().InvokeMember("RunningState", BindingFlags.GetProperty, null, st, null);
+                        if (running == 2) return true;
+                    }
+                    catch { }
+                }
+                return false;
+            }
+        }
+
+        static volatile bool pendingPlay;
+        static DateTime postedAt = DateTime.MinValue;
+
         /// <summary>Zum Probehören in den Einstellungen: diese Stimme, dieses Tempo, auch wenn Ansagen aus sind.</summary>
         public static void Preview(VoiceInfo v, int speechRate, string text)
         {
@@ -394,9 +458,11 @@ namespace Fuenfi
                 if (File.Exists(full))
                 {
                     Touch(full);
+                    pendingPlay = false;
                     PlayFile(full, my);
                     return;
                 }
+                pendingPlay = true;
                 Enqueue(new Job { Voice = v, Text = text, File = file, Play = true, Seq = my, Rate = r }, true);
             }
             else if (!File.Exists(full))
@@ -466,6 +532,7 @@ namespace Fuenfi
                     string full = Path.Combine(CacheDir, j.File);
                     if (!File.Exists(full)) Synthesize(j, j.Rate);
                     if (j.Play && File.Exists(full) && j.Seq == seq) PlayFile(full, j.Seq);
+                    if (j.Play && j.Seq == seq) pendingPlay = false;
                     failures = 0;
                 }
                 catch (Exception ex)
@@ -473,7 +540,11 @@ namespace Fuenfi
                     failures++;
                     Log.Error("Neuronale Stimme (" + j.Voice.Name + ")", ex);
                     StopProcess();
-                    if (j.Play && j.Seq == seq) SapiFallback(j.Text);
+                    if (j.Play && j.Seq == seq)
+                    {
+                        pendingPlay = false;
+                        SapiFallback(j.Text);
+                    }
                 }
             }
         }
@@ -624,6 +695,7 @@ namespace Fuenfi
 
         static void PlayFile(string full, int mySeq)
         {
+            postedAt = DateTime.Now;
             Post(delegate
             {
                 if (mySeq != seq) return;

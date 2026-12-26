@@ -409,7 +409,7 @@ namespace Fuenfi
                 Ui.Text(g, shown.Text, fTask, Ui.Ink, new RectangleF(sr.X + Ui.Pf(10), sr.Y + Ui.Pf(29), sr.Width - Ui.Pf(20), Ui.Pf(42)),
                     StringAlignment.Near, StringAlignment.Near, true);
                 int nSteps = shown.Steps.Length;
-                string step = nSteps > 1 ? shown.StepTitles(" · ") : shown.Step;
+                string step = nSteps > 1 ? shown.StepTitles(" · ") : shown.StepDisplay;
                 string tl = shown.TrainingLine;
                 if (tl.Length > 0)
                 {

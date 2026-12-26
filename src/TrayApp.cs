@@ -764,6 +764,8 @@ namespace Fuenfi
                 string first = plan.Count > 1 ? " " + plan.Count + " Schritte. Erster Schritt: " + TextUtil.Speakable(plan[0].SpokenFull) : "";
                 Voice.Say("Los geht's. " + TextUtil.Speakable(it.Text) + ". " + dur + "." + what + first);
                 // die übrigen Ansagen schon vorbereiten, damit sie ohne Verzögerung kommen
+                // Takt-Ansagen zuerst (werden am frühesten gebraucht), dann die Schritte
+                if (cfg.BeatVoiceOn) Voice.Prefetch(it.BeatWords());
                 List<string> later = new List<string>();
                 for (int i = 1; i < plan.Count; i++) later.Add(TextUtil.Speakable(plan[i].SpokenFull));
                 later.AddRange(new string[] { "Noch zehn Sekunden.", "Halbzeit.", "Gleich geht's weiter.", "Geschafft. Du darfst jetzt aufhören.", "Geschafft. Wie war's?" });

@@ -25,6 +25,7 @@ namespace Fuenfi
         public bool SpeechOn = true;
         public string VoiceId = "";         // leer = automatisch (neuronale Stimme, sonst Windows-Stimme)
         public int SpeechRate;              // −2 … +2
+        public bool BeatVoiceOn = true;     // Takt ansagen (runter – eins …)
         public bool HotkeysOn = true;
 
         // Situationen
@@ -71,6 +72,7 @@ namespace Fuenfi
             s.SpeechOn = i.GetBool("Sprachansagen", s.SpeechOn);
             s.VoiceId = i.Get("Stimme", s.VoiceId).Trim();
             s.SpeechRate = i.GetInt("Sprechtempo", s.SpeechRate, -2, 2);
+            s.BeatVoiceOn = i.GetBool("Taktansagen", s.BeatVoiceOn);
             s.HotkeysOn = i.GetBool("Tastenkuerzel", s.HotkeysOn);
             s.MeetingOn = i.GetBool("NachMeeting", s.MeetingOn);
             s.MeetingMinMin = i.GetInt("MeetingAbMinuten", s.MeetingMinMin, 2, 120);
@@ -106,6 +108,7 @@ namespace Fuenfi
             b.AppendLine("Sprachansagen=" + B(SpeechOn));
             b.AppendLine("Stimme=" + VoiceId);
             b.AppendLine("Sprechtempo=" + SpeechRate);
+            b.AppendLine("Taktansagen=" + B(BeatVoiceOn));
             b.AppendLine("Tastenkuerzel=" + B(HotkeysOn));
             b.AppendLine("NachMeeting=" + B(MeetingOn));
             b.AppendLine("MeetingAbMinuten=" + MeetingMinMin);
