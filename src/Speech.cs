@@ -316,6 +316,9 @@ namespace Fuenfi
             s = s.Replace(" à ", " je ").Replace("→", " bis ").Replace("–", ",").Replace("…", ".");
             s = Regex.Replace(s, @"(\d+)\s*s\b", "$1 Sekunden");
             s = Regex.Replace(s, @"\s{2,}", " ").Trim();
+            // Ohne Satzende spricht Piper das letzte Wort nicht aus („runter“ → „runt“)
+            if (s.Length > 0 && ".!?…".IndexOf(s[s.Length - 1]) < 0) s += ".";
+            if (s.Length > 0 && char.IsLower(s[0])) s = char.ToUpper(s[0]) + s.Substring(1);
             return s;
         }
 
@@ -434,7 +437,7 @@ namespace Fuenfi
         {
             using (SHA1 sha = SHA1.Create())
             {
-                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(v.Id + "|" + LengthScale(r) + "|" + text));
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes("v2|" + v.Id + "|" + LengthScale(r) + "|" + text));
                 StringBuilder b = new StringBuilder();
                 for (int i = 0; i < 10; i++) b.Append(h[i].ToString("x2"));
                 return b + ".wav";
@@ -604,6 +607,7 @@ namespace Fuenfi
             string done = Path.Combine(CacheDir, tmp);
             string full = Path.Combine(CacheDir, j.File);
             if (!File.Exists(done)) throw new IOException("Piper hat keine Datei erzeugt");
+            PadWav(done, 0.3);
             if (File.Exists(full)) File.Delete(full);
             File.Move(done, full);
             if (!loggedReady)
@@ -612,6 +616,43 @@ namespace Fuenfi
                 Log.Info("Neuronale Stimme bereit: " + j.Voice.Name + ", erster Satz in " + watch.ElapsedMilliseconds + " ms");
             }
             Prune();
+        }
+
+        /// <summary>
+        /// Hängt Stille ans Ende einer WAV-Datei (PCM). Manche Audio-Treiber und Klangprogramme schneiden sonst
+        /// das Ende kurzer Ansagen ab.
+        /// </summary>
+        public static void PadWav(string path, double seconds)
+        {
+            byte[] b = File.ReadAllBytes(path);
+            if (b.Length < 44 || Encoding.ASCII.GetString(b, 0, 4) != "RIFF" || Encoding.ASCII.GetString(b, 8, 4) != "WAVE") return;
+            int pos = 12, byteRate = 0, blockAlign = 2, dataPos = -1, dataLen = 0;
+            while (pos + 8 <= b.Length)
+            {
+                string id = Encoding.ASCII.GetString(b, pos, 4);
+                int len = BitConverter.ToInt32(b, pos + 4);
+                if (id == "fmt " && pos + 24 <= b.Length)
+                {
+                    byteRate = BitConverter.ToInt32(b, pos + 16);
+                    blockAlign = BitConverter.ToInt16(b, pos + 20);
+                }
+                if (id == "data")
+                {
+                    dataPos = pos;
+                    dataLen = Math.Min(len, b.Length - pos - 8);
+                    break;
+                }
+                pos += 8 + len + (len & 1);
+            }
+            if (dataPos < 0 || byteRate <= 0 || blockAlign <= 0) return;
+            int pad = (int)(byteRate * seconds);
+            pad -= pad % blockAlign;
+            int end = dataPos + 8 + dataLen;
+            byte[] o = new byte[end + pad];
+            Buffer.BlockCopy(b, 0, o, 0, end);
+            BitConverter.GetBytes(dataLen + pad).CopyTo(o, dataPos + 4);
+            BitConverter.GetBytes(o.Length - 8).CopyTo(o, 4);
+            File.WriteAllBytes(path, o);
         }
 
         /// <summary>JSON-Zeichenkette, nur ASCII (alles andere als \uXXXX), damit die Kodierung der Pipe keine Rolle spielt.</summary>
